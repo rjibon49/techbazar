@@ -35,6 +35,10 @@ import type {
   ProductDetails,
 } from "@/lib/product-details/types";
 
+import {
+  createWishlistProduct,
+} from "@/lib/wishlist/product";
+
 // ==========================================
 // Component Props
 // ==========================================
@@ -200,6 +204,10 @@ export default async function ProductDetailsLayout({
 
           data={
             variationResult.data
+          }
+
+          wishlistProduct={
+            createWishlistProduct(details.product)
           }
         />
 

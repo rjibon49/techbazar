@@ -1,67 +1,131 @@
 "use client";
 
-import { Heart } from "lucide-react";
+import Link from "next/link";
 
-import Drawer from "@/components/ui/Drawer";
+import Drawer from
+  "@/components/ui/Drawer";
 
-import Button from "@/components/ui/Button";
+import Button from
+  "@/components/ui/Button";
 
-import EmptyState from
-  "@/components/shared/EmptyState";
+import WishlistProductList from
+  "@/components/wishlist/WishlistProductList";
 
-import { useUIStore } from
-  "@/stores/ui-store";
+import {
+  useUIStore,
+} from "@/stores/ui-store";
+
+import {
+  useWishlistStore,
+  selectWishlistCount,
+} from "@/stores/wishlist-store";
+
+// ==========================================
+// Wishlist Drawer
+// ==========================================
 
 export default function WishlistDrawer() {
-  const open = useUIStore(
-    (state) =>
-      state.activeDrawer === "wishlist",
-  );
+  // ========================================
+  // Drawer State
+  // ========================================
 
-  const openDrawer = useUIStore(
-    (state) => state.openDrawer,
-  );
+  const open =
+    useUIStore(
+      (state) =>
+        state.activeDrawer === "wishlist",
+    );
 
-  const closeDrawer = useUIStore(
-    (state) => state.closeDrawer,
-  );
+  const openDrawer =
+    useUIStore(
+      (state) => state.openDrawer,
+    );
+
+  const closeDrawer =
+    useUIStore(
+      (state) => state.closeDrawer,
+    );
+
+  // ========================================
+  // Wishlist Count
+  // ========================================
+
+  const count =
+    useWishlistStore(
+      selectWishlistCount,
+    );
+
+  const title =
+    count > 0
+      ? `My Wishlist (${count})`
+      : "My Wishlist";
+
+  function handleClose() {
+    closeDrawer("wishlist");
+  }
+
+  // ========================================
+  // Drawer Rendering
+  // ========================================
 
   return (
     <Drawer
       open={open}
+
       onOpenChange={(nextOpen) => {
         if (nextOpen) {
           openDrawer("wishlist");
         } else {
-          closeDrawer("wishlist");
+          handleClose();
         }
       }}
-      title="My Wishlist"
-      description="Save and manage your favorite products."
+
+      title={title}
+
+      description="Your favorite products, all in one place."
+
       side="right"
+
       size="md"
+
       footer={
-        <Button
-          fullWidth
-          onClick={() =>
-            closeDrawer("wishlist")
-          }
-        >
-          Continue Browsing
-        </Button>
+        <div className="space-y-3">
+
+          {count > 0 && (
+            <Link
+              href="/wishlist"
+
+              onClick={handleClose}
+
+              className="flex w-full items-center justify-center rounded-md bg-primary px-4 py-3 text-sm font-semibold text-white hover:opacity-90"
+            >
+              View Full Wishlist
+            </Link>
+          )}
+
+          <Button
+            fullWidth
+
+            variant={
+              count > 0
+                ? "outline"
+                : "primary"
+            }
+
+            onClick={handleClose}
+          >
+            Continue Shopping
+          </Button>
+
+        </div>
       }
     >
-      <EmptyState
-        title="Save Your Favorites"
-        description="Wishlist functionality is coming soon."
-        icon={
-          <Heart
-            size={32}
-            strokeWidth={1.5}
-          />
-        }
-        className="border-none"
-      />
+      {open && (
+        <WishlistProductList
+          variant="drawer"
+
+          onNavigate={handleClose}
+        />
+      )}
     </Drawer>
   );
 }

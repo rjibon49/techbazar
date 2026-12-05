@@ -1,15 +1,17 @@
-# Phase X — Title
+# Phase X.Y — Title
 
-## Scope and status
+## Implementation
 
-## Files created / changed
+Describe delivered functionality and key design decisions; keep resolved troubleshooting in Git history rather than phase documentation.
 
-## Implementation and decisions
+## Source files
 
-## API and environment changes (no secrets)
+- `src/path/to/file.ts`
 
-## Tests and actual results
+## Configuration (if needed)
 
-## Known limitations and rollback
+List unique operational settings or link to the central reference.
 
-## Next phase
+## Acceptance
+
+Record only observed results or owner confirmation. Link to the relevant QA checklist and note genuinely outstanding requirements.

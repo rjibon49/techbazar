@@ -44,24 +44,27 @@ import {
   useUIStore,
 } from "@/stores/ui-store";
 
+import WishlistButton from
+  "@/components/wishlist/WishlistButton";
+
+import type {
+  WishlistProductInput,
+} from "@/lib/wishlist/schemas";
+
 // ==========================================
 // Component Props
 // ==========================================
 
 interface ProductPurchasePanelProps {
   productId: number | null;
-
   variation?: AddCartItemInput["variation"];
-
   pricing: ProductPricing;
-
   inventory: ProductInventory;
-
   limits: ProductQuantityLimits;
-
   productType: string;
-
   requiresOptions: boolean;
+  wishlistProduct?:
+    WishlistProductInput | null;
 }
 
 // ==========================================
@@ -91,6 +94,7 @@ export default function ProductPurchasePanel({
   limits,
   productType,
   requiresOptions,
+  wishlistProduct = null,
 }: ProductPurchasePanelProps) {
   // ========================================
   // Local Purchase State
@@ -540,22 +544,15 @@ export default function ProductPurchasePanel({
         </div>
       )}
 
-      {/* Wishlist — Future Phase */}
+      {/* Functional Product Wishlist */}
 
-      <button
-        type="button"
-        disabled
+      <WishlistButton
+        product={wishlistProduct}
+
+        variant="full"
+
         className="product-details-wishlist-button"
-      >
-
-        <Heart
-          size={19}
-          aria-hidden="true"
-        />
-
-        Add to Wishlist
-
-      </button>
+      />
 
     </div>
   );

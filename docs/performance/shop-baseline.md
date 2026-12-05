@@ -1,80 +1,14 @@
-# TechBazar Shop Performance Baseline
+# Shop performance baseline
 
-## Scope
+Measure production-mode builds and deployed traffic separately. No measured results supplied. Record commit, device, environment and network conditions.
 
-- Shop Page
-- Category Archive Pages
-- Brand Archive Pages
-- Desktop Filter Sidebar
-- Mobile Filter Drawer
-- Product Pagination
-- Filtered Product Listings
+Targets: LCP ≤2.5 s, field INP ≤200 ms, CLS ≤0.1, Lighthouse performance ≥90, accessibility/SEO ≥95. TBT is a lab metric, not INP.
 
-## Environment
-
-- Next.js production build
-- WooCommerce Store API
-- Existing Cache Components configuration
-- Existing product and collection cache services
-
-## Performance Targets
-
-| Metric | Target |
-|---|---|
-| Largest Contentful Paint | <= 2.5 seconds |
-| Interaction to Next Paint | <= 200 ms |
-| Cumulative Layout Shift | <= 0.1 |
-| Lighthouse Performance | >= 90 |
-| Lighthouse Accessibility | >= 95 |
-| Lighthouse SEO | >= 95 |
-
-Targets are engineering objectives, not
-measured performance results.
-
-## Request Optimization
-
-- Request-level product memoization
-- Request-level collection filter memoization
-- Existing persistent product caching
-- Existing persistent collection caching
-- Bounded product page sizes
-- Bounded attribute discovery
-- Disabled automatic filter request on every
-  checkbox interaction
-
-## Baseline Measurements
-
-| Route | Device | LCP | CLS | TBT | Performance |
+| Route | Device | LCP | CLS | TBT | Score |
 |---|---|---|---|---|---|
-| /shop | Mobile | Pending | Pending | Pending | Pending |
-| /shop | Desktop | Pending | Pending | Pending | Pending |
-| Category archive | Mobile | Pending | Pending | Pending | Pending |
-| Category archive | Desktop | Pending | Pending | Pending | Pending |
-| Brand archive | Mobile | Pending | Pending | Pending | Pending |
-| Brand archive | Desktop | Pending | Pending | Pending | Pending |
-| Filtered shop | Mobile | Pending | Pending | Pending | Pending |
+| `/shop` | Mobile / desktop | — | — | — | — |
+| Category archive | Mobile / desktop | — | — | — | — |
+| Brand archive | Mobile / desktop | — | — | — | — |
+| Filtered shop | Mobile / desktop | — | — | — | — |
 
-Lighthouse TBT is a laboratory metric.
-It is not equivalent to field INP.
-
-## Additional Measurements
-
-- Cold cache response time: Pending
-- Warm cache response time: Pending
-- Upstream API request count: Pending
-- RSC payload size: Pending
-- Filter drawer opening responsiveness: Pending
-- Server memory usage: Pending
-- Filter cache cardinality: Pending
-
-## Known Limitations
-
-Desktop and mobile filter trees can both
-be included in the server rendering process.
-
-Request memoization reduces duplicated data
-retrieval but does not eliminate duplicated
-component rendering or serialized payloads.
-
-Actual production measurements are required
-before making performance improvement claims.
+Record cold/warm response, upstream requests, RSC payload, filter interaction, server memory and cache cardinality. Request memoization does not eliminate duplicate component rendering or serialized payloads. See [architecture](../architecture.md).

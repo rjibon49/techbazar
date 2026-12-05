@@ -47,33 +47,29 @@ import type {
   VariationSelection,
 } from "@/lib/product-details/variation-types";
 
+import type {
+  WishlistProductInput,
+} from "@/lib/wishlist/schemas";
+
 // ==========================================
 // Component Props
 // ==========================================
 
 interface VariableProductDetailsProps {
   productId: number;
-
   productName: string;
-
   parentSku: string;
-
   shortDescription: string;
-
   parentImages: ProductDetailsImage[];
-
   parentPricing: ProductPricing;
-
   parentInventory: ProductInventory;
-
   parentQuantityLimits:
     ProductQuantityLimits;
-
   averageRating?: string;
-
   reviewCount: number;
-
   data: VariableProductData;
+  wishlistProduct?:
+  WishlistProductInput | null;
 }
 
 // ==========================================
@@ -149,6 +145,7 @@ export default function VariableProductDetails({
   averageRating,
   reviewCount,
   data,
+  wishlistProduct = null,
 }: VariableProductDetailsProps) {
   // ========================================
   // Selected Product Attributes
@@ -658,6 +655,7 @@ export default function VariableProductDetails({
           requiresOptions={
             !hasVariation
           }
+          wishlistProduct={wishlistProduct}
         />
 
       </section>

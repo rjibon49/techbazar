@@ -1,8 +1,6 @@
 import Link from "next/link";
 
 import {
-  Heart,
-  ShoppingCart,
   ArrowRight,
 } from "lucide-react";
 
@@ -13,6 +11,22 @@ import { cn } from "@/lib/utils";
 import {
   buildProductPath,
 } from "@/lib/product-details/paths";
+
+import {
+  getProductInventory,
+} from "@/lib/product-details/inventory";
+
+import {
+  getProductQuantityLimits,
+} from "@/lib/product-details/quantity";
+
+import {
+  getProductPricing,
+} from "@/lib/product-details/pricing";
+
+import {
+  addCartItemSchema,
+} from "@/lib/cart/mutation-schemas";
 
 import Button from "@/components/ui/Button";
 
@@ -25,6 +39,16 @@ import ProductDiscount from "./ProductDiscount";
 import ProductStock from "./ProductStock";
 
 import ProductRating from "./ProductRating";
+
+import ProductCardAddToCart from
+  "./ProductCardAddToCart";
+
+import WishlistButton from
+  "@/components/wishlist/WishlistButton";
+
+import {
+  createWishlistProduct,
+} from "@/lib/wishlist/product";
 
 import type {
   WooProduct,
@@ -50,6 +74,8 @@ interface ProductCardProps {
   showStock?: boolean;
 
   showActions?: boolean;
+
+  openDrawerOnSuccess?: boolean;
 }
 
 // ==========================================
@@ -72,6 +98,8 @@ export default function ProductCard({
   showStock = true,
 
   showActions = true,
+
+  openDrawerOnSuccess = true,
 }: ProductCardProps) {
   // ========================================
   // Normalize Product Information
@@ -103,16 +131,125 @@ export default function ProductCard({
     ).trim() || productName;
 
   // ========================================
-  // Product Purchase Eligibility
+  // Product Purchase Information
   // ========================================
 
+  const inventory =
+    getProductInventory(product);
+
+  const limits =
+    getProductQuantityLimits(product);
+
+  const pricing =
+    getProductPricing(product);
+
+  const isProtected =
+    product.is_password_protected === true;
+
+  const isVariable =
+    product.type === "variable";
+
+  const isSimple =
+    product.type === "simple";
+
   const requiresOptions =
-    product.type !== "simple" ||
+    !isSimple ||
     product.has_options === true;
 
-  const canPurchase =
-    product.is_in_stock === true &&
-    product.is_purchasable !== false;
+  // ========================================
+  // Product Availability
+  // ========================================
+
+  const available =
+    inventory.isPurchasable &&
+    (
+      inventory.isInStock ||
+      inventory.isOnBackorder
+    );
+
+  const hasPrice =
+    pricing.currentMinor !== null &&
+    Number.isSafeInteger(
+      pricing.currentMinor,
+    ) &&
+    pricing.currentMinor >= 0 &&
+    pricing.currency !== null;
+
+  // ========================================
+  // Validate Quick Purchase Quantity
+  // ========================================
+
+  const quantity =
+    limits.minimum;
+
+  const cartOptions =
+    product.add_to_cart;
+
+  const rawQuantityValues = [
+    cartOptions?.minimum,
+    cartOptions?.maximum,
+    cartOptions?.multiple_of,
+  ];
+
+  const hasInvalidQuantityValues =
+    rawQuantityValues.some(
+      (value) =>
+        value !== undefined &&
+        (
+          typeof value !== "number" ||
+          !Number.isSafeInteger(value) ||
+          value <= 0
+        ),
+    );
+
+  const hasInconsistentQuantityLimits =
+    typeof cartOptions?.maximum === "number" &&
+    quantity > cartOptions.maximum;
+
+  const validQuantityLimits =
+    !hasInvalidQuantityValues &&
+    !hasInconsistentQuantityLimits &&
+    quantity >= 1 &&
+    quantity <= limits.maximum &&
+    (
+      cartOptions?.minimum === undefined ||
+      quantity >= cartOptions.minimum
+    ) &&
+    (
+      cartOptions?.multiple_of === undefined ||
+      quantity % cartOptions.multiple_of === 0
+    );
+
+  const purchaseInput =
+    addCartItemSchema.safeParse({
+      id: product.id,
+      quantity,
+    });
+
+  const canQuickAdd =
+    isSimple &&
+    !requiresOptions &&
+    !isProtected &&
+    available &&
+    hasPrice &&
+    validQuantityLimits &&
+    purchaseInput.success;
+
+  // ========================================
+  // Product Action Labels
+  // ========================================
+
+  const unavailableLabel =
+    !inventory.isInStock &&
+    !inventory.isOnBackorder
+      ? "Out of Stock"
+      : "Unavailable";
+
+  const optionsLabel =
+    isVariable ||
+    product.has_options === true
+      ? "View Options"
+      : "View Product";
 
   // ========================================
   // Shared Product Image
@@ -121,9 +258,13 @@ export default function ProductCard({
   const productImage = (
     <ProductImage
       src={image?.src}
+
       alt={imageAlt}
+
       eager={eagerImage}
+
       className="p-3"
+
       imageClassName="p-3 transition-transform duration-300 motion-safe:group-hover:scale-105 motion-reduce:transition-none"
     />
   );
@@ -155,8 +296,11 @@ export default function ProductCard({
 
           <Link
             href={productUrl}
+
             prefetch={false}
+
             className="block overflow-hidden"
+
             aria-label={productName}
           >
 
@@ -180,30 +324,27 @@ export default function ProductCard({
 
         <ProductDiscount
           product={product}
+
           className="absolute left-2 top-2 z-10"
         />
 
         {/* ==================================
-            Wishlist Foundation
+            Product Wishlist
         ================================== */}
 
         {showWishlist && (
 
-          <Button
-            variant="outline"
-            size="icon"
-            disabled
-            className="absolute right-2 top-2 z-10 h-9 w-9 rounded-full bg-white"
-            aria-label="Wishlist is not available yet"
-            title="Wishlist coming soon"
-          >
+          <div className="absolute right-2 top-2 z-10">
 
-            <Heart
-              size={17}
-              aria-hidden="true"
+            <WishlistButton
+              product={
+                createWishlistProduct(product)
+              }
+
+              variant="icon"
             />
 
-          </Button>
+          </div>
 
         )}
 
@@ -223,6 +364,7 @@ export default function ProductCard({
 
           <p
             title={categoryName}
+
             className="mb-1 truncate text-[11px] text-muted"
           >
 
@@ -242,8 +384,11 @@ export default function ProductCard({
 
             <Link
               href={productUrl}
+
               prefetch={false}
+
               title={productName}
+
               className="line-clamp-2 break-words transition-colors hover:text-primary"
             >
 
@@ -255,6 +400,7 @@ export default function ProductCard({
 
             <span
               title={productName}
+
               className="line-clamp-2 break-words"
             >
 
@@ -274,7 +420,9 @@ export default function ProductCard({
 
           <ProductRating
             rating={product.average_rating}
+
             reviewCount={product.review_count}
+
             className="mb-2"
           />
 
@@ -286,6 +434,7 @@ export default function ProductCard({
 
         <ProductPrice
           product={product}
+
           className="mb-2"
         />
 
@@ -297,6 +446,7 @@ export default function ProductCard({
 
           <ProductStock
             inStock={product.is_in_stock}
+
             className="mb-3"
           />
 
@@ -310,13 +460,19 @@ export default function ProductCard({
 
           <div className="mt-auto pt-2">
 
+            {/* Invalid Product URL */}
+
             {!productUrl ? (
 
               <Button
                 variant="outline"
+
                 size="sm"
+
                 fullWidth
+
                 disabled
+
                 title="Product details unavailable"
               >
 
@@ -324,55 +480,105 @@ export default function ProductCard({
 
               </Button>
 
-            ) : !canPurchase ? (
+            ) : isProtected ? (
 
-              <Button
-                variant="outline"
-                size="sm"
-                fullWidth
-                disabled
-              >
-
-                {product.is_in_stock
-                  ? "Unavailable"
-                  : "Out of Stock"}
-
-              </Button>
-
-            ) : requiresOptions ? (
+              /* Protected Product */
 
               <Link
                 href={productUrl}
+
                 prefetch={false}
+
                 className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-primary px-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
               >
 
-                View Options
+                View Product
 
                 <ArrowRight
                   size={14}
+
                   aria-hidden="true"
                 />
 
               </Link>
 
-            ) : (
+            ) : canQuickAdd ? (
 
-              <Button
-                size="sm"
-                fullWidth
-                disabled
-                title="Cart integration pending"
+              /* Direct Add to Cart */
+
+              <ProductCardAddToCart
+                productId={product.id}
+
+                productName={productName}
+
+                quantity={quantity}
+
+                openDrawerOnSuccess={
+                  openDrawerOnSuccess
+                }
+              />
+
+            ) : requiresOptions ? (
+
+              /* Variable, Grouped or External Product */
+
+              <Link
+                href={productUrl}
+
+                prefetch={false}
+
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-primary px-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
               >
 
-                <ShoppingCart
-                  size={15}
+                {optionsLabel}
+
+                <ArrowRight
+                  size={14}
+
                   aria-hidden="true"
                 />
 
-                Add to Cart
+              </Link>
+
+            ) : !available ? (
+
+              /* Unavailable Simple Product */
+
+              <Button
+                variant="outline"
+
+                size="sm"
+
+                fullWidth
+
+                disabled
+              >
+
+                {unavailableLabel}
 
               </Button>
+
+            ) : (
+
+              /* Product Requires Additional Review */
+
+              <Link
+                href={productUrl}
+
+                prefetch={false}
+
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-primary px-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/5"
+              >
+
+                View Product
+
+                <ArrowRight
+                  size={14}
+
+                  aria-hidden="true"
+                />
+
+              </Link>
 
             )}
 

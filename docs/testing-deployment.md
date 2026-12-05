@@ -1,26 +1,42 @@
 # Testing and deployment
 
-## Local commands (Windows CMD)
+## Local release gates (Windows CMD)
+
 ```cmd
 cd /d D:\daktech\techbazar
 npx tsc --noEmit
-npx eslint .
+npm run lint
 npm run build
 npm audit
-npm run dev
+npm run start
 ```
-In a separate window: `node --env-file=.env.local scripts/test-webhook.mjs`. Expected statuses 200, 200 duplicate, 401 bad signature, 401 modified body, 401 expired. Verify actual cache refresh in production-mode local server as well.
 
-Diagnostic paths: `/test-woocommerce`, `/test-connector`, `/test-design`, `/test-products`, `/test-ui`, `/api/health/woocommerce`, `/api/health/connector`. Development-only; set APP_ENV=production on deploy. Test invalid route and keyboard navigation. Confirm 6–3–2 grid.
+Use `npm run dev` for development. Record observed outputs against the actual commit; a clean build is not a security guarantee. Run the module-specific QA checklists before release:
 
-## Plugin packaging
+- [Homepage](testing/homepage-final-qa.md)
+- [Shop and archives](testing/shop-final-qa.md)
+- [Product details](testing/product-details-final-qa.md)
+- [Cart and wishlist](testing/cart-wishlist-final-qa.md)
+
+## Webhook and plugin
+
+Run `node --env-file=.env.local scripts/test-webhook.mjs` in a development test environment. Expected status sequence: 200 valid, 200 duplicate, 401 bad signature, 401 modified body, 401 expired. Verify actual cache refresh, not just response status. Check `/api/health`, `/api/health/woocommerce` and `/api/health/connector`; diagnostic routes must not expose data in production.
+
+Package the plugin from its parent directory (Windows CMD):
+
 ```cmd
 cd /d D:\daktech\techbazar\wordpress-plugin
 for /r techbazar-headless-connector %f in (*.php) do php -l "%f"
 tar.exe -a -c -f techbazar-headless-connector-v1.5.0.zip techbazar-headless-connector
 tar.exe -tf techbazar-headless-connector-v1.5.0.zip
 ```
-Back up live files/database; test staging first; update existing plugin rather than deleting data. Verify all API routes and existing WooCommerce checkout. Keep one root folder in ZIP. Ignore generated archives and .env.local. Inspect staged files before commit.
 
-## Production gates (pending)
-Separate CMS origin and frontend; DNS/SSL; backups and rollback; preserve URL redirects/canonical/sitemap; actual gateway compatibility; secure customer sessions, CSRF, rate limiting, order idempotency; no shared personal caches; persistent replay protection and queue monitoring; cache freshness; security scan alert review; CI/CD and private GitHub remote verification. Enable webhook only after reachable HTTPS endpoint is verified. Do not assume a passing lint or audit establishes security.
+Use one plugin root folder, back up files/database, test staging and update without deleting existing settings. Enable webhooks only after HTTPS delivery is verified.
+
+## Release and deployment controls
+
+- Keep `development` for active work and `main` for approved stable code. Use a private remote and inspect staged files for credentials, generated archives and local artifacts. No secrets in docs or Git history.
+- Separate CMS and frontend HTTPS origins; configure DNS, SSL, canonical URLs, redirects and backups with rollback procedures.
+- Validate origin/CSRF controls, rate limits, cache isolation, replay protection, gateway compatibility, order idempotency and production observability before launch.
+- Verify real-user Core Web Vitals, accessibility, sitemap and indexing. Keep checkout disabled until Phase 12 passes acceptance.
+- Promote only after release gates pass; deployment and merge are not performed by this documentation package.

@@ -29,6 +29,10 @@ import type {
   ProductDetails,
 } from "@/lib/product-details/types";
 
+import {
+  createWishlistProduct,
+} from "@/lib/wishlist/product";
+
 // ==========================================
 // Component Props
 // ==========================================
@@ -89,6 +93,9 @@ export default function ProductDetailsSummary({
 }: ProductDetailsSummaryProps) {
   const product =
     details.product;
+
+  const wishlistProduct =
+  createWishlistProduct(product);
 
   // ========================================
   // Derived Product Pricing
@@ -312,17 +319,12 @@ export default function ProductDetailsSummary({
 
       <ProductPurchasePanel
         key={purchasePanelKey}
-
         productId={purchaseProductId}
-
+        wishlistProduct={wishlistProduct}
         pricing={pricing}
-
         inventory={inventory}
-
         limits={quantityLimits}
-
         productType={productType}
-
         requiresOptions={requiresOptions}
       />
 

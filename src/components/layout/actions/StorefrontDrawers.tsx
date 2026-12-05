@@ -14,6 +14,9 @@ import WishlistDrawer from "./WishlistDrawer";
 
 import AccountDrawer from "./AccountDrawer";
 
+import WishlistInitializer from
+  "@/components/wishlist/WishlistInitializer";
+
 export default function StorefrontDrawers() {
   const pathname = usePathname();
 
@@ -25,6 +28,8 @@ export default function StorefrontDrawers() {
 
   return (
     <>
+      <WishlistInitializer />
+      
       <CartDrawer />
 
       <WishlistDrawer />
