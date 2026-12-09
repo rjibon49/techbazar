@@ -2,8 +2,8 @@
 /**
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
- * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, and secure cache synchronization.
- * Version: 1.5.0
+ * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, secure cache synchronization, and customer authentication infrastructure.
+ * Version: 1.6.0
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.5.0');
+define('TBHC_VERSION', '1.6.0');
 
 define('TBHC_FILE', __FILE__);
 
@@ -39,7 +39,7 @@ define(
 );
 
 // ==========================================
-// Load Plugin Modules
+// Existing Plugin Modules
 // ==========================================
 
 require_once TBHC_PATH .
@@ -67,6 +67,25 @@ require_once TBHC_PATH .
     'includes/class-webhooks.php';
 
 // ==========================================
+// Customer Authentication Modules
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-config.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-security.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-customer.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-response.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-rest.php';
+
+// ==========================================
 // Initialize Plugin
 // ==========================================
 
@@ -85,6 +104,8 @@ function tbhc_initialize(): void {
     TBHC_Footer::init();
 
     TBHC_Webhooks::init();
+
+    TBHC_Auth_REST::init();
 }
 
 add_action(
