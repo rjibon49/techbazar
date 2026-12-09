@@ -41,11 +41,14 @@ final class TBHC_Auth_REST {
 
     public static function register_routes(): void {
 
+        $permission = [
+            TBHC_Auth_Security::class,
+            'authorize_service'
+        ];
+
         register_rest_route(
             TBHC_Auth_Config::REST_NAMESPACE,
-
             '/auth/health',
-
             [
                 'methods' =>
                     WP_REST_Server::READABLE,
@@ -55,10 +58,42 @@ final class TBHC_Auth_REST {
                     'health'
                 ],
 
-                'permission_callback' => [
-                    TBHC_Auth_Security::class,
-                    'authorize_service'
+                'permission_callback' =>
+                    $permission,
+            ]
+        );
+
+        register_rest_route(
+            TBHC_Auth_Config::REST_NAMESPACE,
+            '/auth/session',
+            [
+                'methods' =>
+                    WP_REST_Server::READABLE,
+
+                'callback' => [
+                    self::class,
+                    'session'
                 ],
+
+                'permission_callback' =>
+                    $permission,
+            ]
+        );
+
+        register_rest_route(
+            TBHC_Auth_Config::REST_NAMESPACE,
+            '/auth/session/revoke',
+            [
+                'methods' =>
+                    WP_REST_Server::CREATABLE,
+
+                'callback' => [
+                    self::class,
+                    'revoke_session'
+                ],
+
+                'permission_callback' =>
+                    $permission,
             ]
         );
     }
@@ -85,6 +120,10 @@ final class TBHC_Auth_REST {
             );
         }
 
+        $database_ready =
+            TBHC_Auth_Database::ready() &&
+            TBHC_Auth_Database::verify_table();
+
         return TBHC_Auth_Response::json(
             [
                 'status' => 'ok',
@@ -96,7 +135,20 @@ final class TBHC_Auth_REST {
 
                 'credentialVerification' => true,
 
-                'sessions' => false,
+                'sessions' => $database_ready,
+
+                'sessionDatabase' => [
+                    'ready' =>
+                        $database_ready,
+
+                    'schemaVersion' =>
+                        TBHC_Auth_Database::SCHEMA_VERSION,
+
+                    'cleanupScheduled' =>
+                        wp_next_scheduled(
+                            TBHC_Auth_Database::CLEANUP_HOOK
+                        ) !== false,
+                ],
 
                 'registration' => false,
 
@@ -109,7 +161,71 @@ final class TBHC_Auth_REST {
     }
 
     // ======================================
-    // Protect All Authentication Responses
+    // Retrieve Authenticated Session
+    // ======================================
+
+    public static function session(
+        WP_REST_Request $request
+    ): WP_REST_Response|WP_Error {
+
+        $token =
+            TBHC_Auth_Session::from_request(
+                $request
+            );
+
+        if (is_wp_error($token)) {
+            return $token;
+        }
+
+        $result =
+            TBHC_Auth_Session::validate(
+                $token
+            );
+
+        if (is_wp_error($result)) {
+            return $result;
+        }
+
+        return TBHC_Auth_Response::json(
+            $result
+        );
+    }
+
+    // ======================================
+    // Revoke Customer Session
+    // ======================================
+
+    public static function revoke_session(
+        WP_REST_Request $request
+    ): WP_REST_Response|WP_Error {
+
+        $token =
+            TBHC_Auth_Session::from_request(
+                $request
+            );
+
+        if (is_wp_error($token)) {
+            return $token;
+        }
+
+        $result =
+            TBHC_Auth_Session::revoke(
+                $token
+            );
+
+        if (is_wp_error($result)) {
+            return $result;
+        }
+
+        return TBHC_Auth_Response::json(
+            [
+                'success' => true,
+            ]
+        );
+    }
+
+    // ======================================
+    // Protect Authentication Responses
     // ======================================
 
     public static function protect_auth_responses(

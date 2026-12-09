@@ -8,12 +8,20 @@ import { AUTH_CONFIG } from "./config";
 
 import { AuthError } from "./errors";
 
+import {
+  authSessionResponseSchema,
+  authSessionTokenSchema,
+} from "./schemas";
+
 // ==========================================
-// Private Authentication Configuration
+// Private Authentication Headers
 // ==========================================
 
 const AUTH_SERVICE_HEADER =
   "X-TechBazar-Auth-Key";
+
+const AUTH_SESSION_HEADER =
+  "X-TechBazar-Session";
 
 // ==========================================
 // Allowed Authentication Endpoints
@@ -21,10 +29,16 @@ const AUTH_SERVICE_HEADER =
 
 const AUTH_ENDPOINTS = [
   "health",
+  "session",
+  "session/revoke",
 ] as const;
 
 type AuthEndpoint =
   (typeof AUTH_ENDPOINTS)[number];
+
+type AuthMethod =
+  | "GET"
+  | "POST";
 
 // ==========================================
 // Authentication Health Schema
@@ -43,6 +57,14 @@ export const authHealthSchema = z.object({
 
   sessions: z.boolean(),
 
+  sessionDatabase: z.object({
+    ready: z.boolean(),
+
+    schemaVersion: z.string().min(1),
+
+    cleanupScheduled: z.boolean(),
+  }),
+
   registration: z.boolean(),
 
   emailVerification: z.boolean(),
@@ -54,7 +76,25 @@ export type AuthHealth =
   z.infer<typeof authHealthSchema>;
 
 // ==========================================
-// Resolve Service Secret
+// Session Revocation Schema
+// ==========================================
+
+const revokeSessionResponseSchema =
+  z.object({
+    success: z.literal(true),
+  });
+
+// ==========================================
+// Safe Upstream Error Schema
+// ==========================================
+
+const upstreamErrorSchema =
+  z.object({
+    code: z.string(),
+  });
+
+// ==========================================
+// Resolve Private Service Secret
 // ==========================================
 
 function getServiceSecret(): string {
@@ -74,7 +114,7 @@ function getServiceSecret(): string {
 }
 
 // ==========================================
-// Resolve Secure WordPress Auth URL
+// Resolve Secure Auth Endpoint
 // ==========================================
 
 function buildAuthUrl(
@@ -109,14 +149,66 @@ function buildAuthUrl(
 }
 
 // ==========================================
-// Private Authentication Request
+// Normalize Upstream Authentication Errors
 // ==========================================
 
-async function wordpressAuthGet<
+function normalizeUpstreamError(
+  status: number,
+  payload: unknown,
+): AuthError {
+  const parsed =
+    upstreamErrorSchema.safeParse(
+      payload,
+    );
+
+  const code =
+    parsed.success
+      ? parsed.data.code
+      : null;
+
+  if (
+    status === 401 &&
+    code === "SESSION_EXPIRED"
+  ) {
+    return new AuthError(
+      "SESSION_EXPIRED",
+    );
+  }
+
+  if (status === 429) {
+    return new AuthError(
+      "RATE_LIMITED",
+    );
+  }
+
+  if (status === 504) {
+    return new AuthError(
+      "AUTH_TIMEOUT",
+    );
+  }
+
+  // Service authorization failures must
+  // not be treated as customer logout.
+
+  return new AuthError(
+    "AUTH_UNAVAILABLE",
+  );
+}
+
+// ==========================================
+// Central Authentication Transport
+// ==========================================
+
+async function wordpressAuthRequest<
   TSchema extends z.ZodType,
 >(
   endpoint: AuthEndpoint,
+
+  method: AuthMethod,
+
   schema: TSchema,
+
+  token?: string,
 ): Promise<z.infer<TSchema>> {
   const url =
     buildAuthUrl(endpoint);
@@ -124,21 +216,53 @@ async function wordpressAuthGet<
   const secret =
     getServiceSecret();
 
+  if (
+    token !== undefined &&
+    !authSessionTokenSchema
+      .safeParse(token)
+      .success
+  ) {
+    throw new AuthError(
+      "SESSION_EXPIRED",
+    );
+  }
+
+  const headers = new Headers({
+    Accept: "application/json",
+
+    "Cache-Control":
+      "no-cache, no-store",
+
+    [AUTH_SERVICE_HEADER]:
+      secret,
+  });
+
+  if (token !== undefined) {
+    headers.set(
+      AUTH_SESSION_HEADER,
+      token,
+    );
+  }
+
+  if (method === "POST") {
+    headers.set(
+      "Content-Type",
+      "application/json",
+    );
+  }
+
   try {
-    const response = await fetch(
-      url,
-      {
-        method: "GET",
+    const response =
+      await fetch(url, {
+        method,
 
-        headers: {
-          Accept: "application/json",
+        headers,
 
-          "Cache-Control":
-            "no-cache, no-store",
-
-          [AUTH_SERVICE_HEADER]:
-            secret,
-        },
+        ...(method === "POST"
+          ? {
+              body: JSON.stringify({}),
+            }
+          : {}),
 
         cache: "no-store",
 
@@ -149,14 +273,7 @@ async function wordpressAuthGet<
         signal: AbortSignal.timeout(
           AUTH_CONFIG.request.upstreamTimeoutMs,
         ),
-      },
-    );
-
-    if (!response.ok) {
-      throw new AuthError(
-        "AUTH_UNAVAILABLE",
-      );
-    }
+      });
 
     const contentType =
       response.headers.get(
@@ -176,6 +293,13 @@ async function wordpressAuthGet<
     const payload: unknown =
       await response.json();
 
+    if (!response.ok) {
+      throw normalizeUpstreamError(
+        response.status,
+        payload,
+      );
+    }
+
     const parsed =
       schema.safeParse(payload);
 
@@ -194,8 +318,8 @@ async function wordpressAuthGet<
     if (
       error instanceof Error &&
       (
-        error.name === "AbortError" ||
-        error.name === "TimeoutError"
+        error.name === "TimeoutError" ||
+        error.name === "AbortError"
       )
     ) {
       throw new AuthError(
@@ -210,13 +334,52 @@ async function wordpressAuthGet<
 }
 
 // ==========================================
-// Public Server-side Auth Health Function
+// Authentication Service Health
 // ==========================================
 
 export function getWordPressAuthHealth():
   Promise<AuthHealth> {
-  return wordpressAuthGet(
+  return wordpressAuthRequest(
     "health",
+
+    "GET",
+
     authHealthSchema,
+  );
+}
+
+// ==========================================
+// Retrieve Customer Session
+// ==========================================
+
+export function getWordPressAuthSession(
+  token: string,
+) {
+  return wordpressAuthRequest(
+    "session",
+
+    "GET",
+
+    authSessionResponseSchema,
+
+    token,
+  );
+}
+
+// ==========================================
+// Revoke Customer Session
+// ==========================================
+
+export function revokeWordPressAuthSession(
+  token: string,
+) {
+  return wordpressAuthRequest(
+    "session/revoke",
+
+    "POST",
+
+    revokeSessionResponseSchema,
+
+    token,
   );
 }

@@ -2,8 +2,8 @@
 /**
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
- * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, secure cache synchronization, and customer authentication infrastructure.
- * Version: 1.6.0
+ * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, secure cache synchronization, and customer authentication.
+ * Version: 1.7.0
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.6.0');
+define('TBHC_VERSION', '1.7.0');
 
 define('TBHC_FILE', __FILE__);
 
@@ -83,6 +83,12 @@ require_once TBHC_PATH .
     'includes/auth/class-auth-response.php';
 
 require_once TBHC_PATH .
+    'includes/auth/class-auth-database.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-session.php';
+
+require_once TBHC_PATH .
     'includes/auth/class-auth-rest.php';
 
 // ==========================================
@@ -104,6 +110,8 @@ function tbhc_initialize(): void {
     TBHC_Footer::init();
 
     TBHC_Webhooks::init();
+
+    TBHC_Auth_Database::init();
 
     TBHC_Auth_REST::init();
 }
@@ -148,9 +156,34 @@ function tbhc_activate(): void {
             );
         }
     }
+
+    // Initialize customer session database.
+
+    if (!TBHC_Auth_Database::ready()) {
+
+        TBHC_Auth_Database::install();
+
+    } else {
+
+        TBHC_Auth_Database::schedule_cleanup();
+    }
 }
 
 register_activation_hook(
     __FILE__,
     'tbhc_activate'
+);
+
+// ==========================================
+// Plugin Deactivation
+// ==========================================
+
+function tbhc_deactivate(): void {
+
+    TBHC_Auth_Database::deactivate();
+}
+
+register_deactivation_hook(
+    __FILE__,
+    'tbhc_deactivate'
 );
