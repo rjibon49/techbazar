@@ -1,0 +1,249 @@
+import { z } from "zod";
+
+import { AUTH_CONFIG } from "./config";
+
+// ==========================================
+// Common Authentication Fields
+// ==========================================
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .pipe(z.email());
+
+// Existing customers may have older
+// passwords that do not meet the new
+// registration password policy.
+
+export const loginPasswordSchema = z
+  .string()
+  .min(1)
+  .max(AUTH_CONFIG.password.maximumLength)
+  .refine(
+    (value) => !value.includes("\u0000"),
+    "Invalid password",
+  );
+
+export const newPasswordSchema = z
+  .string()
+  .min(AUTH_CONFIG.password.minimumLength)
+  .max(AUTH_CONFIG.password.maximumLength)
+  .refine(
+    (value) => !value.includes("\u0000"),
+    "Invalid password",
+  );
+
+const customerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .refine(
+    (value) =>
+      !/[\u0000-\u001F\u007F]/.test(value),
+    "Invalid name",
+  );
+
+const customerIdSchema = z
+  .number()
+  .int()
+  .positive()
+  .max(Number.MAX_SAFE_INTEGER);
+
+// ==========================================
+// Customer Login
+// ==========================================
+
+export const loginSchema = z
+  .object({
+    identifier: z
+      .string()
+      .trim()
+      .min(1)
+      .max(254)
+      .refine(
+        (value) =>
+          !/[\u0000-\u001F\u007F]/.test(value),
+        "Invalid login identifier",
+      ),
+
+    password: loginPasswordSchema,
+
+    rememberMe: z
+      .boolean()
+      .default(false),
+  })
+  .strict();
+
+// ==========================================
+// Customer Registration
+// ==========================================
+
+export const registerSchema = z
+  .object({
+    firstName: customerNameSchema,
+
+    lastName: customerNameSchema,
+
+    email: emailSchema,
+
+    password: newPasswordSchema,
+
+    acceptTerms: z.literal(true),
+  })
+  .strict();
+
+// ==========================================
+// Email Verification
+// ==========================================
+
+export const verifyEmailSchema = z
+  .object({
+    email: emailSchema,
+
+    code: z
+      .string()
+      .regex(/^[0-9]{6}$/),
+  })
+  .strict();
+
+export const resendVerificationSchema = z
+  .object({
+    email: emailSchema,
+  })
+  .strict();
+
+// ==========================================
+// Forgot Password
+// ==========================================
+
+export const forgotPasswordSchema = z
+  .object({
+    email: emailSchema,
+  })
+  .strict();
+
+// ==========================================
+// Password Reset
+// ==========================================
+
+export const resetPasswordSchema = z
+  .object({
+    token: z
+      .string()
+      .min(32)
+      .max(512)
+      .regex(/^[A-Za-z0-9_-]+$/),
+
+    password: newPasswordSchema,
+  })
+  .strict();
+
+// ==========================================
+// Change Password
+// ==========================================
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: loginPasswordSchema,
+
+    newPassword: newPasswordSchema,
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.currentPassword !==
+      value.newPassword,
+    {
+      path: ["newPassword"],
+
+      message:
+        "Choose a different password.",
+    },
+  );
+
+// ==========================================
+// Session Token Format
+// ==========================================
+
+export const authSessionTokenSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/);
+
+// ==========================================
+// Public Customer Information
+// ==========================================
+
+export const customerSchema = z.object({
+  id: customerIdSchema,
+
+  email: emailSchema,
+
+  firstName: z.string().max(100),
+
+  lastName: z.string().max(100),
+
+  displayName: z.string().max(250),
+
+  emailVerified: z.boolean(),
+
+  role: z.literal("customer"),
+});
+
+// ==========================================
+// Authentication Response
+// ==========================================
+
+export const authSessionResponseSchema =
+  z.discriminatedUnion(
+    "authenticated",
+    [
+      z.object({
+        authenticated: z.literal(true),
+
+        customer: customerSchema,
+
+        expiresAt: z.iso.datetime(),
+      }),
+
+      z.object({
+        authenticated: z.literal(false),
+
+        customer: z.null(),
+      }),
+    ],
+  );
+
+// ==========================================
+// Inferred Authentication Types
+// ==========================================
+
+export type LoginInput =
+  z.input<typeof loginSchema>;
+
+export type RegisterInput =
+  z.input<typeof registerSchema>;
+
+export type VerifyEmailInput =
+  z.input<typeof verifyEmailSchema>;
+
+export type ResendVerificationInput =
+  z.input<typeof resendVerificationSchema>;
+
+export type ForgotPasswordInput =
+  z.input<typeof forgotPasswordSchema>;
+
+export type ResetPasswordInput =
+  z.input<typeof resetPasswordSchema>;
+
+export type ChangePasswordInput =
+  z.input<typeof changePasswordSchema>;
+
+export type Customer =
+  z.infer<typeof customerSchema>;
+
+export type AuthSessionResponse =
+  z.infer<
+    typeof authSessionResponseSchema
+  >;
