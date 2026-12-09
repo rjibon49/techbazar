@@ -11,6 +11,13 @@ import { AuthError } from "./errors";
 import {
   authSessionResponseSchema,
   authSessionTokenSchema,
+  registerSchema,
+  registerResponseSchema,
+  loginSchema,
+  wordpressLoginResponseSchema,
+  logoutResponseSchema,
+  type RegisterInput,
+  type LoginInput,
 } from "./schemas";
 
 // ==========================================
@@ -23,6 +30,9 @@ const AUTH_SERVICE_HEADER =
 const AUTH_SESSION_HEADER =
   "X-TechBazar-Session";
 
+const AUTH_CLIENT_IP_HEADER =
+  "X-TechBazar-Client-IP";
+
 // ==========================================
 // Allowed Authentication Endpoints
 // ==========================================
@@ -31,14 +41,23 @@ const AUTH_ENDPOINTS = [
   "health",
   "session",
   "session/revoke",
+  "register",
+  "login",
+  "logout-all",
 ] as const;
 
 type AuthEndpoint =
   (typeof AUTH_ENDPOINTS)[number];
 
-type AuthMethod =
-  | "GET"
-  | "POST";
+type AuthMethod = "GET" | "POST";
+
+interface AuthRequestOptions {
+  token?: string;
+
+  clientIp?: string;
+
+  body?: unknown;
+}
 
 // ==========================================
 // Authentication Health Schema
@@ -67,6 +86,18 @@ export const authHealthSchema = z.object({
 
   registration: z.boolean(),
 
+  registrationDatabase: z.object({
+    ready: z.boolean(),
+
+    schemaVersion: z.string().min(1),
+  }).optional(),
+
+  login: z.boolean(),
+
+  logout: z.boolean(),
+
+  logoutAll: z.boolean(),
+
   emailVerification: z.boolean(),
 
   passwordRecovery: z.boolean(),
@@ -74,15 +105,6 @@ export const authHealthSchema = z.object({
 
 export type AuthHealth =
   z.infer<typeof authHealthSchema>;
-
-// ==========================================
-// Session Revocation Schema
-// ==========================================
-
-const revokeSessionResponseSchema =
-  z.object({
-    success: z.literal(true),
-  });
 
 // ==========================================
 // Safe Upstream Error Schema
@@ -94,7 +116,7 @@ const upstreamErrorSchema =
   });
 
 // ==========================================
-// Resolve Private Service Secret
+// Resolve Service Secret
 // ==========================================
 
 function getServiceSecret(): string {
@@ -114,7 +136,7 @@ function getServiceSecret(): string {
 }
 
 // ==========================================
-// Resolve Secure Auth Endpoint
+// Resolve Secure Authentication Endpoint
 // ==========================================
 
 function buildAuthUrl(
@@ -157,22 +179,63 @@ function normalizeUpstreamError(
   payload: unknown,
 ): AuthError {
   const parsed =
-    upstreamErrorSchema.safeParse(
-      payload,
-    );
+    upstreamErrorSchema.safeParse(payload);
 
   const code =
     parsed.success
       ? parsed.data.code
       : null;
 
-  if (
-    status === 401 &&
-    code === "SESSION_EXPIRED"
-  ) {
-    return new AuthError(
-      "SESSION_EXPIRED",
-    );
+  if (status === 401) {
+    if (code === "SESSION_EXPIRED") {
+      return new AuthError(
+        "SESSION_EXPIRED",
+      );
+    }
+
+    if (code === "INVALID_CREDENTIALS") {
+      return new AuthError(
+        "INVALID_CREDENTIALS",
+      );
+    }
+  }
+
+  if (status === 400) {
+    if (code === "INVALID_INPUT") {
+      return new AuthError(
+        "INVALID_INPUT",
+      );
+    }
+
+    if (code === "INVALID_REQUEST") {
+      return new AuthError(
+        "INVALID_REQUEST",
+      );
+    }
+
+    if (code === "REGISTRATION_FAILED") {
+      return new AuthError(
+        "REGISTRATION_FAILED",
+      );
+    }
+  }
+
+  if (status === 403) {
+    if (
+      code === "EMAIL_VERIFICATION_REQUIRED"
+    ) {
+      return new AuthError(
+        "EMAIL_VERIFICATION_REQUIRED",
+      );
+    }
+
+    if (
+      code === "ACCOUNT_UNAVAILABLE"
+    ) {
+      return new AuthError(
+        "INVALID_CREDENTIALS",
+      );
+    }
   }
 
   if (status === 429) {
@@ -187,8 +250,8 @@ function normalizeUpstreamError(
     );
   }
 
-  // Service authorization failures must
-  // not be treated as customer logout.
+  // Service authorization failures
+  // are not customer credential failures.
 
   return new AuthError(
     "AUTH_UNAVAILABLE",
@@ -208,13 +271,19 @@ async function wordpressAuthRequest<
 
   schema: TSchema,
 
-  token?: string,
+  options: AuthRequestOptions = {},
 ): Promise<z.infer<TSchema>> {
   const url =
     buildAuthUrl(endpoint);
 
   const secret =
     getServiceSecret();
+
+  const {
+    token,
+    clientIp,
+    body,
+  } = options;
 
   if (
     token !== undefined &&
@@ -244,6 +313,13 @@ async function wordpressAuthRequest<
     );
   }
 
+  if (clientIp !== undefined) {
+    headers.set(
+      AUTH_CLIENT_IP_HEADER,
+      clientIp,
+    );
+  }
+
   if (method === "POST") {
     headers.set(
       "Content-Type",
@@ -252,15 +328,18 @@ async function wordpressAuthRequest<
   }
 
   try {
-    const response =
-      await fetch(url, {
+    const response = await fetch(
+      url,
+      {
         method,
 
         headers,
 
         ...(method === "POST"
           ? {
-              body: JSON.stringify({}),
+              body: JSON.stringify(
+                body ?? {},
+              ),
             }
           : {}),
 
@@ -273,7 +352,8 @@ async function wordpressAuthRequest<
         signal: AbortSignal.timeout(
           AUTH_CONFIG.request.upstreamTimeoutMs,
         ),
-      });
+      },
+    );
 
     const contentType =
       response.headers.get(
@@ -362,7 +442,7 @@ export function getWordPressAuthSession(
 
     authSessionResponseSchema,
 
-    token,
+    { token },
   );
 }
 
@@ -378,8 +458,96 @@ export function revokeWordPressAuthSession(
 
     "POST",
 
-    revokeSessionResponseSchema,
+    logoutResponseSchema,
 
-    token,
+    { token },
+  );
+}
+
+// ==========================================
+// Register WordPress Customer
+// ==========================================
+
+export function registerWordPressCustomer(
+  input: RegisterInput,
+
+  clientIp: string,
+) {
+  const parsed =
+    registerSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "register",
+
+    "POST",
+
+    registerResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+    },
+  );
+}
+
+// ==========================================
+// Authenticate WordPress Customer
+// ==========================================
+
+export function loginWordPressCustomer(
+  input: LoginInput,
+
+  clientIp: string,
+
+  previousToken?: string,
+) {
+  const parsed =
+    loginSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "login",
+
+    "POST",
+
+    wordpressLoginResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+
+      token: previousToken,
+    },
+  );
+}
+
+// ==========================================
+// Revoke All Customer Sessions
+// ==========================================
+
+export function logoutAllWordPressSessions(
+  token: string,
+) {
+  return wordpressAuthRequest(
+    "logout-all",
+
+    "POST",
+
+    logoutResponseSchema,
+
+    { token },
   );
 }

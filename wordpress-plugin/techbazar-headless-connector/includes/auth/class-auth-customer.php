@@ -203,13 +203,25 @@ final class TBHC_Auth_Customer {
         // Never expose the native WordPress
         // authentication error to the storefront.
 
-        if (
-            is_wp_error($user) ||
-            !$user instanceof WP_User
-        ) {
+        if (is_wp_error($user)) {
 
-            return self::invalid_credentials();
+        if (
+            $user->get_error_code() ===
+            'EMAIL_VERIFICATION_REQUIRED'
+        ) {
+            return new WP_Error(
+                'EMAIL_VERIFICATION_REQUIRED',
+                'Please verify your email address.',
+                ['status' => 403]
+            );
         }
+
+        return self::invalid_credentials();
+    }
+
+    if (!$user instanceof WP_User) {
+        return self::invalid_credentials();
+    }
 
         if (!self::is_customer($user)) {
 
@@ -270,6 +282,49 @@ final class TBHC_Auth_Customer {
 
             'role' => 'customer',
         ];
+    }
+
+    // ==========================================
+    // Pending Customer Verification
+    // ==========================================
+
+    public static function registration_pending(
+        int $customer_id
+    ): bool {
+
+        return get_user_meta(
+            $customer_id,
+            '_tbhc_registration_pending',
+            true
+        ) === '1';
+    }
+
+    // ==========================================
+    // Restrict Native Login for Pending Customers
+    // ==========================================
+
+    public static function restrict_pending_login(
+        $user,
+        $username,
+        #[\SensitiveParameter]
+        $password
+    ) {
+
+        if (
+            $user instanceof WP_User &&
+            self::registration_pending(
+                (int) $user->ID
+            )
+        ) {
+
+            return new WP_Error(
+                'EMAIL_VERIFICATION_REQUIRED',
+                'Please verify your email address.',
+                ['status' => 403]
+            );
+        }
+
+        return $user;
     }
 
     // ======================================

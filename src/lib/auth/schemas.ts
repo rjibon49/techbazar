@@ -32,6 +32,10 @@ export const newPasswordSchema = z
   .refine(
     (value) => !value.includes("\u0000"),
     "Invalid password",
+  )
+  .refine(
+    (value) => value.trim() === value,
+    "Password cannot start or end with whitespace",
   );
 
 const customerNameSchema = z
@@ -192,7 +196,7 @@ export const customerSchema = z.object({
 });
 
 // ==========================================
-// Authentication Response
+// Authentication Session Response
 // ==========================================
 
 export const authSessionResponseSchema =
@@ -216,7 +220,55 @@ export const authSessionResponseSchema =
   );
 
 // ==========================================
-// Inferred Authentication Types
+// Customer Registration Response
+// ==========================================
+
+export const registerResponseSchema =
+  z.object({
+    accepted: z.literal(true),
+
+    verificationRequired: z.literal(true),
+  });
+
+// ==========================================
+// Private WordPress Login Response
+// ==========================================
+
+export const wordpressLoginResponseSchema =
+  z.object({
+    token: authSessionTokenSchema,
+
+    rememberMe: z.boolean(),
+
+    expiresAt: z.iso.datetime(),
+
+    customer: customerSchema,
+  });
+
+// ==========================================
+// Public Customer Login Response
+// ==========================================
+
+export const loginResponseSchema =
+  z.object({
+    authenticated: z.literal(true),
+
+    customer: customerSchema,
+
+    expiresAt: z.iso.datetime(),
+  });
+
+// ==========================================
+// Customer Logout Response
+// ==========================================
+
+export const logoutResponseSchema =
+  z.object({
+    success: z.literal(true),
+  });
+
+// ==========================================
+// Authentication Input Types
 // ==========================================
 
 export type LoginInput =
@@ -240,10 +292,38 @@ export type ResetPasswordInput =
 export type ChangePasswordInput =
   z.input<typeof changePasswordSchema>;
 
+// ==========================================
+// Customer Information Type
+// ==========================================
+
 export type Customer =
   z.infer<typeof customerSchema>;
+
+// ==========================================
+// Authentication Response Types
+// ==========================================
 
 export type AuthSessionResponse =
   z.infer<
     typeof authSessionResponseSchema
+  >;
+
+export type RegisterResponse =
+  z.infer<
+    typeof registerResponseSchema
+  >;
+
+export type WordPressLoginResponse =
+  z.infer<
+    typeof wordpressLoginResponseSchema
+  >;
+
+export type LoginResponse =
+  z.infer<
+    typeof loginResponseSchema
+  >;
+
+export type LogoutResponse =
+  z.infer<
+    typeof logoutResponseSchema
   >;

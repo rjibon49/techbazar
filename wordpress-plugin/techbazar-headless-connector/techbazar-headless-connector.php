@@ -3,7 +3,7 @@
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
  * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, secure cache synchronization, and customer authentication.
- * Version: 1.7.0
+ * Version: 1.9.0
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,27 +19,18 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.7.0');
+define('TBHC_VERSION', '1.9.0');
 
 define('TBHC_FILE', __FILE__);
 
-define(
-    'TBHC_PATH',
-    plugin_dir_path(__FILE__)
-);
+define('TBHC_PATH', plugin_dir_path(__FILE__));
 
-define(
-    'TBHC_URL',
-    plugin_dir_url(__FILE__)
-);
+define('TBHC_URL', plugin_dir_url(__FILE__));
 
-define(
-    'TBHC_OPTION',
-    'techbazar_headless_settings'
-);
+define('TBHC_OPTION', 'techbazar_headless_settings');
 
 // ==========================================
-// Existing Plugin Modules
+// Existing Storefront Modules
 // ==========================================
 
 require_once TBHC_PATH .
@@ -67,7 +58,7 @@ require_once TBHC_PATH .
     'includes/class-webhooks.php';
 
 // ==========================================
-// Customer Authentication Modules
+// Authentication Modules
 // ==========================================
 
 require_once TBHC_PATH .
@@ -87,6 +78,15 @@ require_once TBHC_PATH .
 
 require_once TBHC_PATH .
     'includes/auth/class-auth-session.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-rate-limit.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-registration.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-login.php';
 
 require_once TBHC_PATH .
     'includes/auth/class-auth-rest.php';
@@ -111,7 +111,23 @@ function tbhc_initialize(): void {
 
     TBHC_Webhooks::init();
 
+    // Authentication lifecycle.
+
     TBHC_Auth_Database::init();
+
+    TBHC_Auth_Rate_Limit::init();
+
+    // Prevent pending customer login.
+
+    add_filter(
+        'authenticate',
+        [
+            TBHC_Auth_Customer::class,
+            'restrict_pending_login'
+        ],
+        PHP_INT_MAX,
+        3
+    );
 
     TBHC_Auth_REST::init();
 }
@@ -141,12 +157,7 @@ function tbhc_activate(): void {
 
     foreach ($options as $name => $defaults) {
 
-        if (
-            false === get_option(
-                $name,
-                false
-            )
-        ) {
+        if (false === get_option($name, false)) {
 
             add_option(
                 $name,
@@ -157,8 +168,6 @@ function tbhc_activate(): void {
         }
     }
 
-    // Initialize customer session database.
-
     if (!TBHC_Auth_Database::ready()) {
 
         TBHC_Auth_Database::install();
@@ -166,6 +175,11 @@ function tbhc_activate(): void {
     } else {
 
         TBHC_Auth_Database::schedule_cleanup();
+    }
+
+    if (!TBHC_Auth_Rate_Limit::ready()) {
+
+        TBHC_Auth_Rate_Limit::install();
     }
 }
 

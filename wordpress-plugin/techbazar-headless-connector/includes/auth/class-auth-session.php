@@ -143,6 +143,19 @@ final class TBHC_Auth_Session {
             );
         }
 
+        if (
+            TBHC_Auth_Customer::registration_pending(
+                (int) $customer->ID
+            )
+        ) {
+
+            return new WP_Error(
+                'EMAIL_VERIFICATION_REQUIRED',
+                'Please verify your email address.',
+                ['status' => 403]
+            );
+        }
+
         global $wpdb;
 
         $now = time();
@@ -329,6 +342,19 @@ final class TBHC_Auth_Session {
             !$customer instanceof WP_User ||
             !TBHC_Auth_Customer::is_customer(
                 $customer
+            )
+        ) {
+
+            self::revoke($token);
+
+            return self::invalid_session();
+        }
+
+        // Reject sessions belonging to pending customers.
+
+        if (
+            TBHC_Auth_Customer::registration_pending(
+                (int) $customer->ID
             )
         ) {
 

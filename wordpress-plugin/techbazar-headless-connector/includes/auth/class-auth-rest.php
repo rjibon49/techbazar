@@ -96,10 +96,61 @@ final class TBHC_Auth_REST {
                     $permission,
             ]
         );
+
+        register_rest_route(
+            TBHC_Auth_Config::REST_NAMESPACE,
+            '/auth/register',
+            [
+                'methods' =>
+                    WP_REST_Server::CREATABLE,
+
+                'callback' => [
+                    TBHC_Auth_Registration::class,
+                    'register'
+                ],
+
+                'permission_callback' =>
+                    $permission,
+            ]
+        );
+
+        register_rest_route(
+            TBHC_Auth_Config::REST_NAMESPACE,
+            '/auth/login',
+            [
+                'methods' =>
+                    WP_REST_Server::CREATABLE,
+
+                'callback' => [
+                    TBHC_Auth_Login::class,
+                    'login'
+                ],
+
+                'permission_callback' =>
+                    $permission,
+            ]
+        );
+
+        register_rest_route(
+            TBHC_Auth_Config::REST_NAMESPACE,
+            '/auth/logout-all',
+            [
+                'methods' =>
+                    WP_REST_Server::CREATABLE,
+
+                'callback' => [
+                    TBHC_Auth_Login::class,
+                    'logout_all'
+                ],
+
+                'permission_callback' =>
+                    $permission,
+            ]
+        );
     }
 
     // ======================================
-    // Authentication Health Check
+    // Authentication Health
     // ======================================
 
     public static function health(
@@ -150,7 +201,24 @@ final class TBHC_Auth_REST {
                         ) !== false,
                 ],
 
-                'registration' => false,
+                'registration' =>
+                    TBHC_Auth_Registration::ready(),
+
+                'registrationDatabase' => [
+                    'ready' =>
+                        TBHC_Auth_Rate_Limit::ready(),
+
+                    'schemaVersion' =>
+                        TBHC_Auth_Rate_Limit::SCHEMA_VERSION,
+                ],
+
+                'login' =>
+                    TBHC_Auth_Login::ready() &&
+                    $database_ready,
+
+                'logout' => $database_ready,
+
+                'logoutAll' => $database_ready,
 
                 'emailVerification' => false,
 
@@ -161,7 +229,7 @@ final class TBHC_Auth_REST {
     }
 
     // ======================================
-    // Retrieve Authenticated Session
+    // Retrieve Customer Session
     // ======================================
 
     public static function session(
@@ -192,7 +260,7 @@ final class TBHC_Auth_REST {
     }
 
     // ======================================
-    // Revoke Customer Session
+    // Revoke Individual Session
     // ======================================
 
     public static function revoke_session(
