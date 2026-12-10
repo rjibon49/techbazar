@@ -19,6 +19,14 @@ import {
   selectWishlistCount,
 } from "@/stores/wishlist-store";
 
+import {
+  ACCOUNT_WISHLIST_UI_ENABLED,
+} from "@/lib/wishlist/account-config";
+
+import {
+  useStorefrontWishlistCount,
+} from "@/lib/wishlist/account-hooks";
+
 // ==========================================
 // Header Actions Props
 // ==========================================
@@ -37,32 +45,36 @@ export default function HeaderActions({
   const mobile =
     variant === "mobile";
 
-  // ========================================
-  // Shopping Cart Count
-  // ========================================
-
   const cartCount =
-    useCartStore(selectCartCount);
+    useCartStore(
+      selectCartCount,
+    );
 
-  // ========================================
-  // Wishlist Count
-  // ========================================
-
-  const wishlistCount =
+  const guestWishlistCount =
     useWishlistStore(
       selectWishlistCount,
     );
+
+  const accountAwareWishlistCount =
+    useStorefrontWishlistCount();
+
+  const wishlistCount =
+    ACCOUNT_WISHLIST_UI_ENABLED
+
+      ? accountAwareWishlistCount
+
+      : guestWishlistCount;
 
   return (
     <div
       className={
         mobile
+
           ? "flex shrink-0 items-center gap-1"
+
           : "flex shrink-0 items-center gap-5"
       }
     >
-      {/* Customer Account */}
-
       <HeaderActionButton
         drawer="account"
 
@@ -72,8 +84,6 @@ export default function HeaderActions({
 
         showLabel={!mobile}
       />
-
-      {/* Wishlist */}
 
       <HeaderActionButton
         drawer="wishlist"
@@ -86,8 +96,6 @@ export default function HeaderActions({
 
         showLabel={!mobile}
       />
-
-      {/* Shopping Cart */}
 
       <HeaderActionButton
         drawer="cart"

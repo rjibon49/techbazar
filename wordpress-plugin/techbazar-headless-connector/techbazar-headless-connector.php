@@ -3,7 +3,7 @@
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
  * Description: Modular headless WooCommerce connector with storefront configuration, secure cache synchronization, customer authentication, email verification, and customer account data.
- * Version: 1.11.0
+ * Version: 1.13.0
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.11.0');
+define('TBHC_VERSION', '1.13.0');
 
 define('TBHC_FILE', __FILE__);
 
@@ -103,6 +103,9 @@ require_once TBHC_PATH .
     'includes/auth/class-auth-registration.php';
 
 require_once TBHC_PATH .
+    'includes/auth/class-auth-pending-registration.php';
+
+require_once TBHC_PATH .
     'includes/auth/class-auth-login.php';
 
 // ==========================================
@@ -111,6 +114,13 @@ require_once TBHC_PATH .
 
 require_once TBHC_PATH .
     'includes/auth/class-auth-account-data.php';
+
+// ==========================================
+// Customer Cart Migration
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-cart-migration.php';
 
 // ==========================================
 // Authentication REST API
@@ -124,6 +134,8 @@ require_once TBHC_PATH .
 // ==========================================
 
 function tbhc_initialize(): void {
+
+    // Storefront modules.
 
     TBHC_Admin::init();
 
@@ -147,9 +159,17 @@ function tbhc_initialize(): void {
 
     TBHC_Auth_Challenge::init();
 
+    // Pending customer registration lifecycle.
+
+    TBHC_Auth_Pending_Registration::init();
+
     // Customer account data lifecycle.
 
     TBHC_Auth_Account_Data::init();
+
+    // Customer cart migration lifecycle.
+
+    TBHC_Auth_Cart_Migration::init();
 
     // Prevent pending customer login.
 
@@ -162,6 +182,8 @@ function tbhc_initialize(): void {
         PHP_INT_MAX,
         3
     );
+
+    // Initialize authentication REST API.
 
     TBHC_Auth_REST::init();
 }
@@ -202,7 +224,9 @@ function tbhc_activate(): void {
         }
     }
 
-    // Session database.
+    // ======================================
+    // Authentication Session Database
+    // ======================================
 
     if (!TBHC_Auth_Database::ready()) {
 
@@ -213,25 +237,46 @@ function tbhc_activate(): void {
         TBHC_Auth_Database::schedule_cleanup();
     }
 
-    // Authentication rate limit database.
+    // ======================================
+    // Authentication Rate Limit Database
+    // ======================================
 
     if (!TBHC_Auth_Rate_Limit::ready()) {
 
         TBHC_Auth_Rate_Limit::install();
     }
 
-    // Verification and recovery database.
+    // ======================================
+    // Verification and Recovery Database
+    // ======================================
 
     if (!TBHC_Auth_Challenge::ready()) {
 
         TBHC_Auth_Challenge::install();
     }
 
-    // Customer account data database.
+    // ======================================
+    // Pending Customer Registration Database
+    // ======================================
+
+    TBHC_Auth_Pending_Registration::install();
+
+    // ======================================
+    // Customer Account Data Database
+    // ======================================
 
     if (!TBHC_Auth_Account_Data::ready()) {
 
         TBHC_Auth_Account_Data::install();
+    }
+
+    // ======================================
+    // Customer Cart Migration Database
+    // ======================================
+
+    if (!TBHC_Auth_Cart_Migration::ready()) {
+
+        TBHC_Auth_Cart_Migration::install();
     }
 }
 
@@ -246,7 +291,13 @@ register_activation_hook(
 
 function tbhc_deactivate(): void {
 
+    // Stop authentication session cleanup.
+
     TBHC_Auth_Database::deactivate();
+
+    // Stop pending registration cleanup.
+
+    TBHC_Auth_Pending_Registration::deactivate();
 }
 
 register_deactivation_hook(

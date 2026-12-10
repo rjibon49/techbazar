@@ -95,26 +95,54 @@ export const registerSchema = z
   .strict();
 
 // ==========================================
-// Email Verification
+// Email Verification Code
+// ==========================================
+
+export const verificationCodeSchema = z
+  .string()
+  .regex(
+    /^[0-9]{6}$/,
+    "Enter a valid six-digit verification code",
+  );
+
+// ==========================================
+// Password-Free Email Verification
 // ==========================================
 
 export const verifyEmailSchema = z
   .object({
     email: emailSchema,
 
-    code: z
-      .string()
-      .regex(/^[0-9]{6}$/),
-
-    password: newPasswordSchema,
+    code: verificationCodeSchema,
   })
   .strict();
+
+// ==========================================
+// Resend Verification Code
+// ==========================================
 
 export const resendVerificationSchema = z
   .object({
     email: emailSchema,
   })
   .strict();
+
+// ==========================================
+// Pending Registration Context
+// ==========================================
+
+export const pendingRegistrationContextResponseSchema =
+  z
+    .object({
+      email: emailSchema.nullable(),
+
+      resendAfter: z
+        .number()
+        .int()
+        .min(0)
+        .max(60),
+    })
+    .strict();
 
 // ==========================================
 // Forgot Password
@@ -269,7 +297,7 @@ export const logoutResponseSchema =
   });
 
 // ==========================================
-// Verification and Recovery Responses
+// Common Authentication Responses
 // ==========================================
 
 export const authAcceptedResponseSchema =
@@ -281,6 +309,10 @@ export const authSuccessResponseSchema =
   z.object({
     success: z.literal(true),
   });
+
+// ==========================================
+// Verification and Recovery Responses
+// ==========================================
 
 export const verifyEmailResponseSchema =
   authSuccessResponseSchema;
@@ -356,3 +388,8 @@ export type ForgotPasswordResponse =
 
 export type ResetPasswordResponse =
   z.infer<typeof resetPasswordResponseSchema>;
+
+export type PendingRegistrationContextResponse =
+  z.infer<
+    typeof pendingRegistrationContextResponseSchema
+  >;

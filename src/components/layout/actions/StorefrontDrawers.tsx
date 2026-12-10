@@ -2,11 +2,11 @@
 
 import { useEffect } from "react";
 
-import { usePathname } from
-  "next/navigation";
+import { usePathname } from "next/navigation";
 
-import { useUIStore } from
-  "@/stores/ui-store";
+import {
+  useUIStore,
+} from "@/stores/ui-store";
 
 import CartDrawer from "./CartDrawer";
 
@@ -17,19 +17,27 @@ import AccountDrawer from "./AccountDrawer";
 import WishlistInitializer from
   "@/components/wishlist/WishlistInitializer";
 
+import AccountLifecycleInitializer from
+  "@/components/providers/AccountLifecycleInitializer";
+
 export default function StorefrontDrawers() {
-  const pathname = usePathname();
+  const pathname =
+    usePathname();
 
   useEffect(() => {
     return () => {
-      useUIStore.getState().closeDrawer();
+      useUIStore
+        .getState()
+        .closeDrawer();
     };
   }, [pathname]);
 
   return (
     <>
       <WishlistInitializer />
-      
+
+      <AccountLifecycleInitializer />
+
       <CartDrawer />
 
       <WishlistDrawer />

@@ -3,35 +3,111 @@ import type {
 } from "next/server";
 
 import {
+  validateAuthRequest,
+  readAuthJsonBody,
+} from "@/lib/auth/request";
+
+import {
+  authJson,
+  handleAuthError,
+} from "@/lib/auth/response";
+
+import {
+  AuthError,
+} from "@/lib/auth/errors";
+
+import {
   resendVerificationSchema,
 } from "@/lib/auth/schemas";
+
+import {
+  getTrustedClientIp,
+} from "@/lib/auth/client-ip";
 
 import {
   resendWordPressVerification,
 } from "@/lib/auth/wordpress";
 
 import {
-  handleRecoveryRequest,
-} from "@/lib/auth/recovery-route";
+  assertPendingRegistrationEnabled,
+  requireRegistrationContext,
+  setRegistrationCookie,
+  markVerificationRequested,
+  registrationResendAfter,
+} from "@/lib/auth/pending-registration";
 
 // ==========================================
-// Resend Email Verification Code
+// Resend Registration Verification Code
 // ==========================================
 
 export async function POST(
   request: NextRequest,
 ) {
-  return handleRecoveryRequest(
-    request,
+  try {
+    assertPendingRegistrationEnabled();
 
-    {
-      feature: "verification",
+    validateAuthRequest(
+      request,
 
-      schema: resendVerificationSchema,
+      true,
+    );
 
-      status: 202,
+    const parsed =
+      resendVerificationSchema.safeParse(
+        await readAuthJsonBody(request),
+      );
 
-      execute: resendWordPressVerification,
-    },
-  );
+    if (!parsed.success) {
+      throw new AuthError(
+        "INVALID_INPUT",
+      );
+    }
+
+    const context =
+      requireRegistrationContext(
+        request,
+
+        parsed.data.email,
+      );
+
+    if (
+      registrationResendAfter(
+        context,
+      ) > 0
+    ) {
+      throw new AuthError(
+        "RATE_LIMITED",
+      );
+    }
+
+    const result =
+      await resendWordPressVerification(
+        {
+          email: context.email,
+        },
+
+        getTrustedClientIp(request),
+
+        context.token,
+      );
+
+    const response =
+      authJson(
+        result,
+
+        202,
+      );
+
+    setRegistrationCookie(
+      response,
+
+      markVerificationRequested(
+        context,
+      ),
+    );
+
+    return response;
+  } catch (error) {
+    return handleAuthError(error);
+  }
 }

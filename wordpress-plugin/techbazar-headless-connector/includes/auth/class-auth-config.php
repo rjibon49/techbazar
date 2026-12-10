@@ -17,7 +17,7 @@ final class TBHC_Auth_Config {
     public const REMEMBER_SESSION_TTL = 604800;
     public const NORMAL_IDLE_TIMEOUT = 7200;
     public const REMEMBER_IDLE_TIMEOUT = 86400;
-    public const MINIMUM_PASSWORD_LENGTH = 15;
+    public const MINIMUM_PASSWORD_LENGTH = 6;
     public const MAXIMUM_PASSWORD_LENGTH = 128;
     public const MAXIMUM_BODY_BYTES = 16384;
     public const LOGIN_MAXIMUM_ATTEMPTS = 5;

@@ -8,8 +8,8 @@ import Drawer from
 import Button from
   "@/components/ui/Button";
 
-import WishlistProductList from
-  "@/components/wishlist/WishlistProductList";
+import StorefrontWishlistProductList from
+  "@/components/wishlist/StorefrontWishlistProductList";
 
 import {
   useUIStore,
@@ -20,15 +20,19 @@ import {
   selectWishlistCount,
 } from "@/stores/wishlist-store";
 
+import {
+  ACCOUNT_WISHLIST_UI_ENABLED,
+} from "@/lib/wishlist/account-config";
+
+import {
+  useStorefrontWishlistCount,
+} from "@/lib/wishlist/account-hooks";
+
 // ==========================================
 // Wishlist Drawer
 // ==========================================
 
 export default function WishlistDrawer() {
-  // ========================================
-  // Drawer State
-  // ========================================
-
   const open =
     useUIStore(
       (state) =>
@@ -45,27 +49,31 @@ export default function WishlistDrawer() {
       (state) => state.closeDrawer,
     );
 
-  // ========================================
-  // Wishlist Count
-  // ========================================
-
-  const count =
+  const guestCount =
     useWishlistStore(
       selectWishlistCount,
     );
 
+  const accountCount =
+    useStorefrontWishlistCount();
+
+  const count =
+    ACCOUNT_WISHLIST_UI_ENABLED
+
+      ? accountCount
+
+      : guestCount;
+
   const title =
     count > 0
+
       ? `My Wishlist (${count})`
+
       : "My Wishlist";
 
   function handleClose() {
     closeDrawer("wishlist");
   }
-
-  // ========================================
-  // Drawer Rendering
-  // ========================================
 
   return (
     <Drawer
@@ -120,7 +128,7 @@ export default function WishlistDrawer() {
       }
     >
       {open && (
-        <WishlistProductList
+        <StorefrontWishlistProductList
           variant="drawer"
 
           onNavigate={handleClose}

@@ -887,4 +887,454 @@ final class TBHC_Auth_Account_Data {
             'wishlist'
         );
     }
+
+        // ======================================
+    // Verify Transactional Storage
+    // ======================================
+
+    private static function transactional_storage(): bool {
+
+        global $wpdb;
+
+        $tables = [
+            self::table(),
+            TBHC_Auth_Cart_Migration::table(),
+        ];
+
+        foreach ($tables as $table) {
+
+            $engine = $wpdb->get_var(
+                $wpdb->prepare(
+                    "SELECT ENGINE
+                     FROM information_schema.TABLES
+                     WHERE TABLE_SCHEMA = DATABASE()
+                     AND TABLE_NAME = %s",
+                    $table
+                )
+            );
+
+            if (
+                $wpdb->last_error !== '' ||
+                strtolower((string) $engine) !== 'innodb'
+            ) {
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ======================================
+    // Retrieve Customer Migration Status
+    // ======================================
+
+    public static function cart_migration_status(
+        WP_REST_Request $request
+    ): WP_REST_Response|WP_Error {
+
+        if (
+            !TBHC_Auth_Cart_Migration::enabled()
+        ) {
+            return self::unavailable();
+        }
+
+        $customer_id =
+            self::customer_id($request);
+
+        if (is_wp_error($customer_id)) {
+            return $customer_id;
+        }
+
+        $body =
+            TBHC_Auth_Security::read_json(
+                $request
+            );
+
+        if (is_wp_error($body)) {
+            return $body;
+        }
+
+        if (
+            !TBHC_Auth_Security::allowed_fields(
+                $body,
+                ['sourceHash']
+            )
+        ) {
+            return self::invalid();
+        }
+
+        $source_hash =
+            $body['sourceHash'] ?? null;
+
+        if (
+            !is_string($source_hash) ||
+            !TBHC_Auth_Cart_Migration::valid_key(
+                $source_hash
+            )
+        ) {
+            return self::invalid();
+        }
+
+        $receipt =
+            TBHC_Auth_Cart_Migration::find(
+                $source_hash
+            );
+
+        if (is_wp_error($receipt)) {
+            return $receipt;
+        }
+
+        if ($receipt === null) {
+
+            return TBHC_Auth_Response::json([
+                'committed' => false,
+
+                'committedRevision' => null,
+            ]);
+        }
+
+        // Do not disclose another customer's
+        // migration receipt or identity.
+
+        if (
+            (int) $receipt['user_id'] !==
+                $customer_id
+        ) {
+            return self::conflict();
+        }
+
+        return TBHC_Auth_Response::json([
+            'committed' => true,
+
+            'committedRevision' =>
+                (int) $receipt['committed_revision'],
+        ]);
+    }
+
+    // ======================================
+    // Atomically Commit Cart Migration
+    // ======================================
+
+    public static function commit_cart_migration(
+        WP_REST_Request $request
+    ): WP_REST_Response|WP_Error {
+
+        if (
+            !TBHC_Auth_Cart_Migration::enabled() ||
+            !self::transactional_storage()
+        ) {
+            return self::unavailable();
+        }
+
+        $customer_id =
+            self::customer_id($request);
+
+        if (is_wp_error($customer_id)) {
+            return $customer_id;
+        }
+
+        $body =
+            TBHC_Auth_Security::read_json(
+                $request
+            );
+
+        if (is_wp_error($body)) {
+            return $body;
+        }
+
+        // ==================================
+        // Validate Migration Request
+        // ==================================
+
+        if (
+            !TBHC_Auth_Security::allowed_fields(
+                $body,
+                [
+                    'migrationKey',
+                    'sourceHash',
+                    'revision',
+                    'items',
+                    'coupons',
+                ]
+            )
+        ) {
+            return self::invalid();
+        }
+
+        $migration_key =
+            $body['migrationKey'] ?? null;
+
+        $source_hash =
+            $body['sourceHash'] ?? null;
+
+        $revision =
+            $body['revision'] ?? null;
+
+        if (
+            !is_string($migration_key) ||
+            !is_string($source_hash) ||
+            !TBHC_Auth_Cart_Migration::valid_key(
+                $migration_key
+            ) ||
+            !TBHC_Auth_Cart_Migration::valid_key(
+                $source_hash
+            ) ||
+            !is_int($revision) ||
+            $revision < 0 ||
+            $revision > self::MAX_REVISION
+        ) {
+            return self::invalid();
+        }
+
+        $payload =
+            self::cart_payload([
+                'revision' => $revision,
+
+                'items' =>
+                    $body['items'] ?? null,
+
+                'coupons' =>
+                    $body['coupons'] ?? null,
+            ]);
+
+        if (is_wp_error($payload)) {
+            return $payload;
+        }
+
+        global $wpdb;
+
+        $table = self::table();
+
+        // ==================================
+        // Begin Database Transaction
+        // ==================================
+
+        if (
+            $wpdb->query(
+                'START TRANSACTION'
+            ) === false
+        ) {
+            return self::unavailable();
+        }
+
+        $committed = false;
+
+        try {
+
+            // Ensure the customer cart row
+            // exists before acquiring its lock.
+
+            $initialized = $wpdb->query(
+                $wpdb->prepare(
+                    "INSERT INTO {$table}
+                    (
+                        user_id,
+                        resource,
+                        payload,
+                        revision,
+                        updated_at
+                    )
+                    VALUES (
+                        %d, %s, %s, 0, %d
+                    )
+                    ON DUPLICATE KEY UPDATE
+                        revision = revision",
+                    $customer_id,
+                    'cart',
+                    wp_json_encode(
+                        self::empty_payload('cart')
+                    ),
+                    time()
+                )
+            );
+
+            if ($initialized === false) {
+                return self::unavailable();
+            }
+
+            // Serialize writes against
+            // the same customer cart row.
+
+            $locked = $wpdb->get_row(
+                $wpdb->prepare(
+                    "SELECT revision
+                     FROM {$table}
+                     WHERE user_id = %d
+                     AND resource = %s
+                     FOR UPDATE",
+                    $customer_id,
+                    'cart'
+                ),
+                ARRAY_A
+            );
+
+            if (
+                $wpdb->last_error !== '' ||
+                !is_array($locked)
+            ) {
+                return self::unavailable();
+            }
+
+            // ==================================
+            // Check Existing Migration Receipt
+            // ==================================
+
+            $migration_table =
+                TBHC_Auth_Cart_Migration::table();
+
+            $receipt = $wpdb->get_row(
+                $wpdb->prepare(
+                    "SELECT
+                        migration_key,
+                        user_id,
+                        committed_revision
+                     FROM {$migration_table}
+                     WHERE source_hash = %s
+                     FOR UPDATE",
+                    $source_hash
+                ),
+                ARRAY_A
+            );
+
+            if ($wpdb->last_error !== '') {
+                return self::unavailable();
+            }
+
+            if (is_array($receipt)) {
+
+                if (
+                    (int) $receipt['user_id'] !==
+                        $customer_id ||
+
+                    !hash_equals(
+                        (string) $receipt['migration_key'],
+                        $migration_key
+                    )
+                ) {
+                    return self::conflict();
+                }
+
+                // A previous request already
+                // committed this migration.
+                //
+                // Do not replay its cart mutation.
+
+                $current = self::read(
+                    $customer_id,
+                    'cart'
+                );
+
+                if (is_wp_error($current)) {
+                    return $current;
+                }
+
+                if (
+                    $wpdb->query(
+                        'COMMIT'
+                    ) === false
+                ) {
+                    return self::unavailable();
+                }
+
+                $committed = true;
+
+                return TBHC_Auth_Response::json([
+                    'committed' => true,
+
+                    'replayed' => true,
+
+                    'committedRevision' =>
+                        (int) $receipt[
+                            'committed_revision'
+                        ],
+
+                    'cart' => $current,
+                ]);
+            }
+
+            // ==================================
+            // Validate Expected Cart Revision
+            // ==================================
+
+            if (
+                (int) $locked['revision'] !==
+                    $revision
+            ) {
+                return self::conflict();
+            }
+
+            // ==================================
+            // Save Customer Cart Snapshot
+            // ==================================
+
+            $saved = self::write(
+                $customer_id,
+                'cart',
+                $revision,
+                $payload
+            );
+
+            if (is_wp_error($saved)) {
+                return $saved;
+            }
+
+            // ==================================
+            // Record Migration Receipt
+            // ==================================
+
+            $recorded =
+                TBHC_Auth_Cart_Migration::insert_receipt(
+                    $customer_id,
+                    $migration_key,
+                    $source_hash,
+                    $saved['revision']
+                );
+
+            if (is_wp_error($recorded)) {
+                return $recorded;
+            }
+
+            // ==================================
+            // Commit Both Database Changes
+            // ==================================
+
+            if (
+                $wpdb->query(
+                    'COMMIT'
+                ) === false
+            ) {
+                return self::unavailable();
+            }
+
+            $committed = true;
+
+            return TBHC_Auth_Response::json([
+                'committed' => true,
+
+                'replayed' => false,
+
+                'committedRevision' =>
+                    $saved['revision'],
+
+                'cart' => $saved,
+            ]);
+
+        } catch (Throwable $error) {
+
+            // Never expose database details,
+            // cart tokens or migration secrets.
+
+            return self::unavailable();
+
+        } finally {
+
+            if (!$committed) {
+
+                $wpdb->query(
+                    'ROLLBACK'
+                );
+            }
+        }
+    }
 }

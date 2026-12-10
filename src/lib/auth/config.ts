@@ -38,7 +38,7 @@ export const AUTH_CONFIG = {
   },
 
   password: {
-    minimumLength: 15,
+    minimumLength: 6,
 
     maximumLength: 128,
   },

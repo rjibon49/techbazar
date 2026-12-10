@@ -26,35 +26,24 @@ import {
 
 import {
   registerWordPressCustomer,
-  resendWordPressVerification,
 } from "@/lib/auth/wordpress";
 
+import {
+  assertPendingRegistrationEnabled,
+  createRegistrationContext,
+  setRegistrationCookie,
+  markVerificationRequested,
+} from "@/lib/auth/pending-registration";
+
 // ==========================================
-// Customer Registration API
+// Customer Registration
 // ==========================================
 
 export async function POST(
   request: NextRequest,
 ) {
   try {
-    // Both registration and verification
-    // must be enabled.
-
-    if (
-      process.env
-        .TECHBAZAR_REGISTRATION_ENABLED !== "true" ||
-
-      process.env
-        .TECHBAZAR_VERIFICATION_ENABLED !== "true"
-    ) {
-      throw new AuthError(
-        "AUTH_UNAVAILABLE",
-      );
-    }
-
-    // ======================================
-    // Request Security
-    // ======================================
+    assertPendingRegistrationEnabled();
 
     validateAuthRequest(
       request,
@@ -62,11 +51,10 @@ export async function POST(
       true,
     );
 
-    const body =
-      await readAuthJsonBody(request);
-
     const parsed =
-      registerSchema.safeParse(body);
+      registerSchema.safeParse(
+        await readAuthJsonBody(request),
+      );
 
     if (!parsed.success) {
       throw new AuthError(
@@ -74,55 +62,45 @@ export async function POST(
       );
     }
 
-    const clientIp =
-      getTrustedClientIp(request);
+    // Create a unique registration attempt.
 
-    // ======================================
-    // Register Customer
-    // ======================================
+    const context =
+      createRegistrationContext(
+        parsed.data.email,
+      );
+
+    // WordPress stores the pending registration
+    // and requests the initial verification email.
 
     const result =
       await registerWordPressCustomer(
-        parsed.data,
-
-        clientIp,
-      );
-
-    // ======================================
-    // Request Initial Verification OTP
-    // ======================================
-
-    try {
-      await resendWordPressVerification(
         {
-          email: parsed.data.email,
+          ...parsed.data,
+
+          email: context.email,
         },
 
-        clientIp,
+        getTrustedClientIp(request),
+
+        context.token,
       );
-    } catch {
-      // Registration may already have
-      // completed successfully.
-      //
-      // Do not report registration failure
-      // because OTP delivery could not
-      // be initiated.
-      //
-      // The customer can use the
-      // resend-verification endpoint.
 
-      console.warn(
-        "[TechBazar Auth] Initial verification request unavailable.",
+    const response =
+      authJson(
+        result,
+
+        202,
       );
-    }
 
-    // Do not create an authenticated session.
+    setRegistrationCookie(
+      response,
 
-    return authJson(
-      result,
-
-      202,
+      markVerificationRequested(
+        context,
+      ),
     );
+
+    return response;
   } catch (error) {
     return handleAuthError(error);
   }

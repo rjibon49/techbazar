@@ -1,11 +1,8 @@
 import "server-only";
 
 import { z } from "zod";
-
 import { env } from "@/config/env";
-
 import { AUTH_CONFIG } from "./config";
-
 import { AuthError } from "./errors";
 
 import {
@@ -32,6 +29,37 @@ import {
   type ResetPasswordInput,
 } from "./schemas";
 
+import {
+  ACCOUNT_CART_CONFIG,
+  accountCartResponseSchema,
+  accountCartUpdateSchema,
+  type AccountCartUpdate,
+  type AccountCartResponse,
+} from "@/lib/cart/account-schemas";
+
+import {
+  cartMigrationStatusInputSchema,
+  cartMigrationStatusResponseSchema,
+  cartMigrationInputSchema,
+  cartMigrationResponseSchema,
+  cartMigrationIdentityInputSchema,
+  cartMigrationIdentityResponseSchema,
+
+  type CartMigrationIdentity,
+  type CartMigrationStatusInput,
+  type CartMigrationStatusResponse,
+  type CartMigrationInput,
+  type CartMigrationResponse,
+} from "@/lib/cart/migration-schemas";
+
+import {
+  accountWishlistResponseSchema,
+  accountWishlistUpdateSchema,
+
+  type AccountWishlistResponse,
+  type AccountWishlistUpdate,
+} from "@/lib/wishlist/account-schemas";
+
 // ==========================================
 // Private Authentication Headers
 // ==========================================
@@ -51,15 +79,27 @@ const AUTH_CLIENT_IP_HEADER =
 
 const AUTH_ENDPOINTS = [
   "health",
+
   "session",
   "session/revoke",
+
   "register",
   "login",
   "logout-all",
+
   "verify-email",
   "resend-verification",
+
   "forgot-password",
-  "reset-password"
+  "reset-password",
+
+  "account/cart",
+
+  "account/cart/migration-identity",
+  "account/cart/migration-status",
+  "account/cart/migrate",
+
+  "account/wishlist",
 ] as const;
 
 type AuthEndpoint =
@@ -122,6 +162,24 @@ export const authHealthSchema = z.object({
 
     schemaVersion: z.string().min(1),
   }),
+
+  accountData: z.boolean().optional(),
+
+  accountDataDatabase: z.object({
+    ready: z.boolean(),
+
+    schemaVersion: z.string().min(1),
+  }).optional(),
+
+  cartMigration: z.boolean().optional(),
+
+  cartMigrationDatabase: z
+    .object({
+      ready: z.boolean(),
+
+      schemaVersion: z.string().min(1),
+    })
+    .optional(),
 });
 
 export type AuthHealth =
@@ -207,10 +265,6 @@ function normalizeUpstreamError(
       ? parsed.data.code
       : null;
 
-  // ========================================
-  // Invalid Request and Recovery Errors
-  // ========================================
-
   if (status === 400) {
     if (code === "INVALID_INPUT") {
       return new AuthError(
@@ -243,10 +297,6 @@ function normalizeUpstreamError(
     }
   }
 
-  // ========================================
-  // Authentication and Session Errors
-  // ========================================
-
   if (status === 401) {
     if (code === "SESSION_EXPIRED") {
       return new AuthError(
@@ -260,10 +310,6 @@ function normalizeUpstreamError(
       );
     }
   }
-
-  // ========================================
-  // Account Authorization Errors
-  // ========================================
 
   if (status === 403) {
     if (code === "EMAIL_VERIFICATION_REQUIRED") {
@@ -280,8 +326,33 @@ function normalizeUpstreamError(
   }
 
   // ========================================
-  // Rate Limiting
+  // Account Data Revision Conflict
   // ========================================
+
+  if (
+    status === 409 &&
+    code === "ACCOUNT_DATA_CONFLICT"
+  ) {
+    return new AuthError(
+      "ACCOUNT_DATA_CONFLICT",
+    );
+  }
+
+  // ========================================
+  // Request Validation
+  // ========================================
+
+  if (status === 413) {
+    return new AuthError(
+      "REQUEST_TOO_LARGE",
+    );
+  }
+
+  if (status === 415) {
+    return new AuthError(
+      "UNSUPPORTED_CONTENT_TYPE",
+    );
+  }
 
   if (status === 429) {
     return new AuthError(
@@ -289,22 +360,14 @@ function normalizeUpstreamError(
     );
   }
 
-  // ========================================
-  // Upstream Timeout
-  // ========================================
-
   if (status === 504) {
     return new AuthError(
       "AUTH_TIMEOUT",
     );
   }
 
-  // ========================================
-  // Authentication Service Unavailable
-  // ========================================
-
-  // Service authorization failures must
-  // not be treated as customer login errors.
+  // Service authorization failures
+  // are not customer credential failures.
 
   return new AuthError(
     "AUTH_UNAVAILABLE",
@@ -525,14 +588,14 @@ export function registerWordPressCustomer(
   input: RegisterInput,
 
   clientIp: string,
+
+  registrationToken: string,
 ) {
   const parsed =
     registerSchema.safeParse(input);
 
   if (!parsed.success) {
-    throw new AuthError(
-      "INVALID_INPUT",
-    );
+    throw new AuthError("INVALID_INPUT");
   }
 
   return wordpressAuthRequest(
@@ -546,6 +609,8 @@ export function registerWordPressCustomer(
       body: parsed.data,
 
       clientIp,
+
+      token: registrationToken,
     },
   );
 }
@@ -613,14 +678,14 @@ export function verifyWordPressCustomerEmail(
   input: VerifyEmailInput,
 
   clientIp: string,
+
+  registrationToken: string,
 ) {
   const parsed =
     verifyEmailSchema.safeParse(input);
 
   if (!parsed.success) {
-    throw new AuthError(
-      "INVALID_INPUT",
-    );
+    throw new AuthError("INVALID_INPUT");
   }
 
   return wordpressAuthRequest(
@@ -634,6 +699,8 @@ export function verifyWordPressCustomerEmail(
       body: parsed.data,
 
       clientIp,
+
+      token: registrationToken,
     },
   );
 }
@@ -646,14 +713,14 @@ export function resendWordPressVerification(
   input: ResendVerificationInput,
 
   clientIp: string,
+
+  registrationToken: string,
 ) {
   const parsed =
     resendVerificationSchema.safeParse(input);
 
   if (!parsed.success) {
-    throw new AuthError(
-      "INVALID_INPUT",
-    );
+    throw new AuthError("INVALID_INPUT");
   }
 
   return wordpressAuthRequest(
@@ -667,6 +734,8 @@ export function resendWordPressVerification(
       body: parsed.data,
 
       clientIp,
+
+      token: registrationToken,
     },
   );
 }
@@ -733,6 +802,245 @@ export function resetWordPressCustomerPassword(
       body: parsed.data,
 
       clientIp,
+    },
+  );
+}
+
+// ==========================================
+// Retrieve Saved Customer Cart
+// ==========================================
+
+export function getWordPressAccountCart(
+  token: string,
+): Promise<AccountCartResponse> {
+  return wordpressAuthRequest(
+    "account/cart",
+
+    "GET",
+
+    accountCartResponseSchema,
+
+    { token },
+  );
+}
+
+// ==========================================
+// Update Saved Customer Cart
+// ==========================================
+
+export function saveWordPressAccountCart(
+  token: string,
+
+  input: AccountCartUpdate,
+): Promise<AccountCartResponse> {
+  const parsed =
+    accountCartUpdateSchema.safeParse(
+      input,
+    );
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  const bodyBytes =
+    new TextEncoder().encode(
+      JSON.stringify(parsed.data),
+    ).byteLength;
+
+  if (
+    bodyBytes >
+    ACCOUNT_CART_CONFIG.maximumBodyBytes
+  ) {
+    throw new AuthError(
+      "REQUEST_TOO_LARGE",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "account/cart",
+
+    "POST",
+
+    accountCartResponseSchema,
+
+    {
+      token,
+
+      body: parsed.data,
+    },
+  );
+}
+
+// ==========================================
+// Retrieve Cart Migration Status
+// ==========================================
+
+export function getWordPressCartMigrationStatus(
+  token: string,
+
+  input: CartMigrationStatusInput,
+): Promise<CartMigrationStatusResponse> {
+  const parsed =
+    cartMigrationStatusInputSchema.safeParse(
+      input,
+    );
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "account/cart/migration-status",
+
+    "POST",
+
+    cartMigrationStatusResponseSchema,
+
+    {
+      token,
+
+      body: parsed.data,
+    },
+  );
+}
+
+// ==========================================
+// Commit Validated Customer Cart Migration
+// ==========================================
+
+export function commitWordPressCartMigration(
+  token: string,
+
+  input: CartMigrationInput,
+): Promise<CartMigrationResponse> {
+  const parsed =
+    cartMigrationInputSchema.safeParse(
+      input,
+    );
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  const bytes =
+    new TextEncoder().encode(
+      JSON.stringify(parsed.data),
+    ).byteLength;
+
+  if (
+    bytes >
+    ACCOUNT_CART_CONFIG.maximumBodyBytes
+  ) {
+    throw new AuthError(
+      "REQUEST_TOO_LARGE",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "account/cart/migrate",
+
+    "POST",
+
+    cartMigrationResponseSchema,
+
+    {
+      token,
+
+      body: parsed.data,
+    },
+  );
+}
+
+// ==========================================
+// Resolve Verified WooCommerce Cart Identity
+// ==========================================
+
+export function getWordPressCartMigrationIdentity(
+  token: string,
+
+  cartToken: string,
+): Promise<CartMigrationIdentity> {
+  const parsed =
+    cartMigrationIdentityInputSchema.safeParse({
+      cartToken,
+    });
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "account/cart/migration-identity",
+
+    "POST",
+
+    cartMigrationIdentityResponseSchema,
+
+    {
+      token,
+
+      body: parsed.data,
+    },
+  );
+}
+
+// ==========================================
+// Retrieve Customer Account Wishlist
+// ==========================================
+
+export function getWordPressAccountWishlist(
+  token: string,
+): Promise<AccountWishlistResponse> {
+  return wordpressAuthRequest(
+    "account/wishlist",
+
+    "GET",
+
+    accountWishlistResponseSchema,
+
+    { token },
+  );
+}
+
+// ==========================================
+// Update Customer Account Wishlist
+// ==========================================
+
+export function saveWordPressAccountWishlist(
+  token: string,
+
+  input: AccountWishlistUpdate,
+): Promise<AccountWishlistResponse> {
+  const parsed =
+    accountWishlistUpdateSchema.safeParse(
+      input,
+    );
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "account/wishlist",
+
+    "POST",
+
+    accountWishlistResponseSchema,
+
+    {
+      token,
+
+      body: parsed.data,
     },
   );
 }

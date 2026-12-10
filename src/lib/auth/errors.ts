@@ -73,6 +73,24 @@ export const AUTH_ERRORS = {
     message: "Too many requests. Please try again later.",
   },
 
+  ACCOUNT_DATA_CONFLICT: {
+    status: 409,
+    message:
+      "Your account data has changed. Please refresh and try again.",
+  },
+
+  ACCOUNT_CART_LIMIT_EXCEEDED: {
+    status: 422,
+    message:
+      "The combined cart exceeds the supported cart limits.",
+  },
+
+  ACCOUNT_CART_RECONCILIATION_REQUIRED: {
+    status: 409,
+    message:
+      "Some cart items require review before your carts can be combined.",
+  },
+
   AUTH_UNAVAILABLE: {
     status: 503,
     message: "Authentication is temporarily unavailable.",
@@ -81,6 +99,13 @@ export const AUTH_ERRORS = {
   AUTH_TIMEOUT: {
     status: 504,
     message: "The authentication request timed out.",
+  },
+
+  ACCOUNT_WISHLIST_LIMIT_EXCEEDED: {
+    status: 422,
+
+    message:
+      "Your wishlist can contain up to 100 products.",
   },
 } as const;
 

@@ -99,7 +99,7 @@ final class TBHC_Auth_Registration {
     // Validate Registration Input
     // ======================================
 
-    private static function validate(
+    public static function validate(
         array $input
     ): array|WP_Error {
 
@@ -177,7 +177,7 @@ final class TBHC_Auth_Registration {
     // Resolve Trusted Client IP
     // ======================================
 
-    private static function client_ip(
+    public static function client_ip(
         WP_REST_Request $request
     ): ?string {
 
@@ -222,7 +222,7 @@ final class TBHC_Auth_Registration {
     // Apply Registration Rate Limits
     // ======================================
 
-    private static function rate_limit(
+    public static function rate_limit(
         string $ip,
         string $email
     ): bool|WP_Error {

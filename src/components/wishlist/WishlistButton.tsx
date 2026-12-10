@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import {
+  useState,
+  useRef,
+} from "react";
 
 import {
   Heart,
@@ -14,6 +17,19 @@ import {
   useWishlistStore,
   selectWishlistHydrated,
 } from "@/stores/wishlist-store";
+
+import {
+  ACCOUNT_WISHLIST_UI_ENABLED,
+} from "@/lib/wishlist/account-config";
+
+import {
+  useStorefrontWishlistHasItem,
+  useStorefrontWishlistBusy,
+} from "@/lib/wishlist/account-hooks";
+
+import {
+  toggleStorefrontWishlist,
+} from "@/lib/wishlist/account-operations";
 
 // ==========================================
 // Component Props
@@ -34,7 +50,9 @@ interface WishlistButtonProps {
 
 export default function WishlistButton({
   product,
+
   variant = "icon",
+
   className = "",
 }: WishlistButtonProps) {
   const [feedback, setFeedback] =
@@ -43,29 +61,54 @@ export default function WishlistButton({
   const [failed, setFailed] =
     useState(false);
 
+  const [working, setWorking] =
+    useState(false);
+
+  const operationRef =
+    useRef(false);
+
   const hydrated =
     useWishlistStore(
       selectWishlistHydrated,
     );
 
-  const selected =
+  const guestSelected =
     useWishlistStore(
       (state) =>
         product !== null &&
+
         state.items.some(
           (item) =>
             item.id === product.id,
         ),
     );
 
-  const toggleItem =
-    useWishlistStore(
-      (state) => state.toggleItem,
+  const accountSelected =
+    useStorefrontWishlistHasItem(
+      product?.id ?? 0,
     );
 
+  const accountBusy =
+    useStorefrontWishlistBusy();
+
+  const selected =
+    ACCOUNT_WISHLIST_UI_ENABLED
+
+      ? accountSelected
+
+      : guestSelected;
+
   const disabled =
+    product === null ||
+
     !hydrated ||
-    product === null;
+
+    working ||
+
+    (
+      ACCOUNT_WISHLIST_UI_ENABLED &&
+      accountBusy
+    );
 
   const label =
     selected
@@ -76,36 +119,71 @@ export default function WishlistButton({
   // Toggle Saved Product
   // ========================================
 
-  function handleToggle(
+  async function handleToggle(
     event: React.MouseEvent<HTMLButtonElement>,
   ) {
     event.preventDefault();
+
     event.stopPropagation();
 
-    if (disabled || !product) {
+    if (
+      disabled ||
+
+      !product ||
+
+      operationRef.current
+    ) {
       return;
     }
 
-    const result =
-      toggleItem(product);
+    operationRef.current = true;
 
-    if (!result.success) {
+    setWorking(true);
+
+    setFeedback(null);
+
+    try {
+      const result =
+        ACCOUNT_WISHLIST_UI_ENABLED
+
+          ? await toggleStorefrontWishlist(
+              product,
+            )
+
+          : useWishlistStore
+              .getState()
+              .toggleItem(product);
+
+      if (!result.success) {
+        setFailed(true);
+
+        setFeedback(
+          result.message,
+        );
+
+        return;
+      }
+
+      setFailed(false);
+
+      setFeedback(
+        result.action === "removed"
+
+          ? "Product removed from wishlist."
+
+          : "Product saved to wishlist.",
+      );
+    } catch {
       setFailed(true);
 
       setFeedback(
-        result.message,
+        "Unable to update your wishlist.",
       );
+    } finally {
+      operationRef.current = false;
 
-      return;
+      setWorking(false);
     }
-
-    setFailed(false);
-
-    setFeedback(
-      result.action === "removed"
-        ? "Product removed from wishlist."
-        : "Product saved to wishlist.",
-    );
   }
 
   // ========================================
@@ -114,12 +192,14 @@ export default function WishlistButton({
 
   const defaultClasses =
     variant === "icon"
+
       ? [
           "inline-flex h-9 w-9",
           "items-center justify-center",
           "rounded-full border border-border",
           "bg-surface transition-colors",
         ].join(" ")
+
       : [
           "inline-flex w-full",
           "items-center justify-center gap-2",
@@ -145,6 +225,8 @@ export default function WishlistButton({
 
         aria-pressed={selected}
 
+        aria-busy={working}
+
         title={label}
 
         onClick={handleToggle}
@@ -153,10 +235,13 @@ export default function WishlistButton({
           defaultClasses,
 
           selected
+
             ? "text-red-600"
+
             : "text-muted hover:text-red-600",
 
           "disabled:cursor-not-allowed",
+
           "disabled:opacity-50",
 
           className,
@@ -179,7 +264,12 @@ export default function WishlistButton({
         />
 
         {variant === "full" &&
-          label}
+          (
+            working
+              ? "Updating..."
+              : label
+          )}
+
       </button>
 
       {/* Accessible Operation Feedback */}
@@ -193,14 +283,18 @@ export default function WishlistButton({
           }
 
           className={
-            failed && variant === "full"
+            failed &&
+            variant === "full"
+
               ? "mt-2 text-xs text-red-700"
+
               : "sr-only"
           }
         >
           {feedback}
         </p>
       )}
+
     </div>
   );
 }
