@@ -12,12 +12,31 @@ import {
 import {
   loginSchema,
   registerSchema,
+
   loginResponseSchema,
   registerResponseSchema,
   logoutResponseSchema,
   authSessionResponseSchema,
+
+  verifyEmailSchema,
+  verifyEmailResponseSchema,
+
+  resendVerificationSchema,
+  resendVerificationResponseSchema,
+
+  forgotPasswordSchema,
+  forgotPasswordResponseSchema,
+
+  resetPasswordSchema,
+  resetPasswordResponseSchema,
+
   type LoginInput,
   type RegisterInput,
+
+  type VerifyEmailInput,
+  type ResendVerificationInput,
+  type ForgotPasswordInput,
+  type ResetPasswordInput,
 } from "./schemas";
 
 // ==========================================
@@ -71,7 +90,11 @@ type AuthEndpoint =
   | "login"
   | "logout"
   | "logout-all"
-  | "register";
+  | "register"
+  | "verify-email"
+  | "resend-verification"
+  | "forgot-password"
+  | "reset-password";
 
 // ==========================================
 // Central Browser Authentication Client
@@ -288,5 +311,121 @@ export function logoutAllCustomerDevices() {
     "POST",
 
     logoutResponseSchema,
+  );
+}
+
+// ==========================================
+// Verify Customer Email
+// ==========================================
+
+export function verifyCustomerEmail(
+  input: VerifyEmailInput,
+) {
+  const parsed =
+    verifyEmailSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthClientError(
+      400,
+
+      "INVALID_INPUT",
+    );
+  }
+
+  return authRequest(
+    "verify-email",
+
+    "POST",
+
+    verifyEmailResponseSchema,
+
+    parsed.data,
+  );
+}
+
+// ==========================================
+// Resend Verification Code
+// ==========================================
+
+export function resendCustomerVerification(
+  input: ResendVerificationInput,
+) {
+  const parsed =
+    resendVerificationSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthClientError(
+      400,
+
+      "INVALID_INPUT",
+    );
+  }
+
+  return authRequest(
+    "resend-verification",
+
+    "POST",
+
+    resendVerificationResponseSchema,
+
+    parsed.data,
+  );
+}
+
+// ==========================================
+// Request Password Reset
+// ==========================================
+
+export function forgotCustomerPassword(
+  input: ForgotPasswordInput,
+) {
+  const parsed =
+    forgotPasswordSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthClientError(
+      400,
+
+      "INVALID_INPUT",
+    );
+  }
+
+  return authRequest(
+    "forgot-password",
+
+    "POST",
+
+    forgotPasswordResponseSchema,
+
+    parsed.data,
+  );
+}
+
+// ==========================================
+// Reset Customer Password
+// ==========================================
+
+export function resetCustomerPassword(
+  input: ResetPasswordInput,
+) {
+  const parsed =
+    resetPasswordSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthClientError(
+      400,
+
+      "INVALID_INPUT",
+    );
+  }
+
+  return authRequest(
+    "reset-password",
+
+    "POST",
+
+    resetPasswordResponseSchema,
+
+    parsed.data,
   );
 }

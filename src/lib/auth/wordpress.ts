@@ -16,8 +16,20 @@ import {
   loginSchema,
   wordpressLoginResponseSchema,
   logoutResponseSchema,
+  verifyEmailSchema,
+  verifyEmailResponseSchema,
+  resendVerificationSchema,
+  resendVerificationResponseSchema,
+  forgotPasswordSchema,
+  forgotPasswordResponseSchema,
+  resetPasswordSchema,
+  resetPasswordResponseSchema,
   type RegisterInput,
   type LoginInput,
+  type VerifyEmailInput,
+  type ResendVerificationInput,
+  type ForgotPasswordInput,
+  type ResetPasswordInput,
 } from "./schemas";
 
 // ==========================================
@@ -44,6 +56,10 @@ const AUTH_ENDPOINTS = [
   "register",
   "login",
   "logout-all",
+  "verify-email",
+  "resend-verification",
+  "forgot-password",
+  "reset-password"
 ] as const;
 
 type AuthEndpoint =
@@ -101,6 +117,11 @@ export const authHealthSchema = z.object({
   emailVerification: z.boolean(),
 
   passwordRecovery: z.boolean(),
+  challengeDatabase: z.object({
+    ready: z.boolean(),
+
+    schemaVersion: z.string().min(1),
+  }),
 });
 
 export type AuthHealth =
@@ -186,19 +207,9 @@ function normalizeUpstreamError(
       ? parsed.data.code
       : null;
 
-  if (status === 401) {
-    if (code === "SESSION_EXPIRED") {
-      return new AuthError(
-        "SESSION_EXPIRED",
-      );
-    }
-
-    if (code === "INVALID_CREDENTIALS") {
-      return new AuthError(
-        "INVALID_CREDENTIALS",
-      );
-    }
-  }
+  // ========================================
+  // Invalid Request and Recovery Errors
+  // ========================================
 
   if (status === 400) {
     if (code === "INVALID_INPUT") {
@@ -218,25 +229,59 @@ function normalizeUpstreamError(
         "REGISTRATION_FAILED",
       );
     }
-  }
 
-  if (status === 403) {
-    if (
-      code === "EMAIL_VERIFICATION_REQUIRED"
-    ) {
+    if (code === "INVALID_VERIFICATION_CODE") {
       return new AuthError(
-        "EMAIL_VERIFICATION_REQUIRED",
+        "INVALID_VERIFICATION_CODE",
       );
     }
 
-    if (
-      code === "ACCOUNT_UNAVAILABLE"
-    ) {
+    if (code === "INVALID_RESET_TOKEN") {
+      return new AuthError(
+        "INVALID_RESET_TOKEN",
+      );
+    }
+  }
+
+  // ========================================
+  // Authentication and Session Errors
+  // ========================================
+
+  if (status === 401) {
+    if (code === "SESSION_EXPIRED") {
+      return new AuthError(
+        "SESSION_EXPIRED",
+      );
+    }
+
+    if (code === "INVALID_CREDENTIALS") {
       return new AuthError(
         "INVALID_CREDENTIALS",
       );
     }
   }
+
+  // ========================================
+  // Account Authorization Errors
+  // ========================================
+
+  if (status === 403) {
+    if (code === "EMAIL_VERIFICATION_REQUIRED") {
+      return new AuthError(
+        "EMAIL_VERIFICATION_REQUIRED",
+      );
+    }
+
+    if (code === "ACCOUNT_UNAVAILABLE") {
+      return new AuthError(
+        "INVALID_CREDENTIALS",
+      );
+    }
+  }
+
+  // ========================================
+  // Rate Limiting
+  // ========================================
 
   if (status === 429) {
     return new AuthError(
@@ -244,14 +289,22 @@ function normalizeUpstreamError(
     );
   }
 
+  // ========================================
+  // Upstream Timeout
+  // ========================================
+
   if (status === 504) {
     return new AuthError(
       "AUTH_TIMEOUT",
     );
   }
 
-  // Service authorization failures
-  // are not customer credential failures.
+  // ========================================
+  // Authentication Service Unavailable
+  // ========================================
+
+  // Service authorization failures must
+  // not be treated as customer login errors.
 
   return new AuthError(
     "AUTH_UNAVAILABLE",
@@ -549,5 +602,137 @@ export function logoutAllWordPressSessions(
     logoutResponseSchema,
 
     { token },
+  );
+}
+
+// ==========================================
+// Verify Customer Email
+// ==========================================
+
+export function verifyWordPressCustomerEmail(
+  input: VerifyEmailInput,
+
+  clientIp: string,
+) {
+  const parsed =
+    verifyEmailSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "verify-email",
+
+    "POST",
+
+    verifyEmailResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+    },
+  );
+}
+
+// ==========================================
+// Resend Verification Code
+// ==========================================
+
+export function resendWordPressVerification(
+  input: ResendVerificationInput,
+
+  clientIp: string,
+) {
+  const parsed =
+    resendVerificationSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "resend-verification",
+
+    "POST",
+
+    resendVerificationResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+    },
+  );
+}
+
+// ==========================================
+// Request Customer Password Reset
+// ==========================================
+
+export function requestWordPressPasswordReset(
+  input: ForgotPasswordInput,
+
+  clientIp: string,
+) {
+  const parsed =
+    forgotPasswordSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "forgot-password",
+
+    "POST",
+
+    forgotPasswordResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+    },
+  );
+}
+
+// ==========================================
+// Reset Customer Password
+// ==========================================
+
+export function resetWordPressCustomerPassword(
+  input: ResetPasswordInput,
+
+  clientIp: string,
+) {
+  const parsed =
+    resetPasswordSchema.safeParse(input);
+
+  if (!parsed.success) {
+    throw new AuthError(
+      "INVALID_INPUT",
+    );
+  }
+
+  return wordpressAuthRequest(
+    "reset-password",
+
+    "POST",
+
+    resetPasswordResponseSchema,
+
+    {
+      body: parsed.data,
+
+      clientIp,
+    },
   );
 }

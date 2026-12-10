@@ -12,10 +12,6 @@ export const emailSchema = z
   .max(254)
   .pipe(z.email());
 
-// Existing customers may have older
-// passwords that do not meet the new
-// registration password policy.
-
 export const loginPasswordSchema = z
   .string()
   .min(1)
@@ -109,6 +105,8 @@ export const verifyEmailSchema = z
     code: z
       .string()
       .regex(/^[0-9]{6}$/),
+
+    password: newPasswordSchema,
   })
   .strict();
 
@@ -132,13 +130,16 @@ export const forgotPasswordSchema = z
 // Password Reset
 // ==========================================
 
+export const passwordResetTokenSchema = z
+  .string()
+  .regex(
+    /^[a-f0-9]{32}_[A-Za-z0-9_-]{43}$/,
+    "Invalid password reset token",
+  );
+
 export const resetPasswordSchema = z
   .object({
-    token: z
-      .string()
-      .min(32)
-      .max(512)
-      .regex(/^[A-Za-z0-9_-]+$/),
+    token: passwordResetTokenSchema,
 
     password: newPasswordSchema,
   })
@@ -268,6 +269,32 @@ export const logoutResponseSchema =
   });
 
 // ==========================================
+// Verification and Recovery Responses
+// ==========================================
+
+export const authAcceptedResponseSchema =
+  z.object({
+    accepted: z.literal(true),
+  });
+
+export const authSuccessResponseSchema =
+  z.object({
+    success: z.literal(true),
+  });
+
+export const verifyEmailResponseSchema =
+  authSuccessResponseSchema;
+
+export const resendVerificationResponseSchema =
+  authAcceptedResponseSchema;
+
+export const forgotPasswordResponseSchema =
+  authAcceptedResponseSchema;
+
+export const resetPasswordResponseSchema =
+  authSuccessResponseSchema;
+
+// ==========================================
 // Authentication Input Types
 // ==========================================
 
@@ -293,7 +320,7 @@ export type ChangePasswordInput =
   z.input<typeof changePasswordSchema>;
 
 // ==========================================
-// Customer Information Type
+// Customer Information
 // ==========================================
 
 export type Customer =
@@ -304,26 +331,28 @@ export type Customer =
 // ==========================================
 
 export type AuthSessionResponse =
-  z.infer<
-    typeof authSessionResponseSchema
-  >;
+  z.infer<typeof authSessionResponseSchema>;
 
 export type RegisterResponse =
-  z.infer<
-    typeof registerResponseSchema
-  >;
+  z.infer<typeof registerResponseSchema>;
 
 export type WordPressLoginResponse =
-  z.infer<
-    typeof wordpressLoginResponseSchema
-  >;
+  z.infer<typeof wordpressLoginResponseSchema>;
 
 export type LoginResponse =
-  z.infer<
-    typeof loginResponseSchema
-  >;
+  z.infer<typeof loginResponseSchema>;
 
 export type LogoutResponse =
-  z.infer<
-    typeof logoutResponseSchema
-  >;
+  z.infer<typeof logoutResponseSchema>;
+
+export type VerifyEmailResponse =
+  z.infer<typeof verifyEmailResponseSchema>;
+
+export type ResendVerificationResponse =
+  z.infer<typeof resendVerificationResponseSchema>;
+
+export type ForgotPasswordResponse =
+  z.infer<typeof forgotPasswordResponseSchema>;
+
+export type ResetPasswordResponse =
+  z.infer<typeof resetPasswordResponseSchema>;

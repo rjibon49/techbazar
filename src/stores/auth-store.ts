@@ -4,11 +4,20 @@ import { create } from "zustand";
 
 import {
   AuthClientError,
+
   getCustomerSession,
+
   loginCustomer,
   registerCustomer,
+
   logoutCustomer,
   logoutAllCustomerDevices,
+
+  verifyCustomerEmail,
+  resendCustomerVerification,
+
+  forgotCustomerPassword,
+  resetCustomerPassword,
 } from "@/lib/auth/client";
 
 import {
@@ -18,9 +27,17 @@ import {
 
 import type {
   Customer,
+
   LoginInput,
   RegisterInput,
+
   AuthSessionResponse,
+
+  VerifyEmailInput,
+  ResendVerificationInput,
+
+  ForgotPasswordInput,
+  ResetPasswordInput,
 } from "@/lib/auth/schemas";
 
 // ==========================================
@@ -39,7 +56,11 @@ export type AuthOperation =
   | "login"
   | "register"
   | "logout"
-  | "logout-all";
+  | "logout-all"
+  | "verify-email"
+  | "resend-verification"
+  | "forgot-password"
+  | "reset-password";
 
 export type AuthOperationResult =
   | {
@@ -81,21 +102,35 @@ interface AuthState {
   refresh:
     () => Promise<AuthOperationResult>;
 
-  login:
-    (
-      input: LoginInput,
-    ) => Promise<AuthOperationResult>;
+  login: (
+    input: LoginInput,
+  ) => Promise<AuthOperationResult>;
 
-  register:
-    (
-      input: RegisterInput,
-    ) => Promise<AuthOperationResult>;
+  register: (
+    input: RegisterInput,
+  ) => Promise<AuthOperationResult>;
 
   logout:
     () => Promise<AuthOperationResult>;
 
   logoutAll:
     () => Promise<AuthOperationResult>;
+
+  verifyEmail: (
+    input: VerifyEmailInput,
+  ) => Promise<AuthOperationResult>;
+
+  resendVerification: (
+    input: ResendVerificationInput,
+  ) => Promise<AuthOperationResult>;
+
+  forgotPassword: (
+    input: ForgotPasswordInput,
+  ) => Promise<AuthOperationResult>;
+
+  resetPassword: (
+    input: ResetPasswordInput,
+  ) => Promise<AuthOperationResult>;
 
   clearError: () => void;
 }
@@ -198,6 +233,113 @@ const GUEST_STATE = {
 
   errorCode: null,
 };
+
+// ==========================================
+// Shared Verification and Recovery Operation
+// ==========================================
+
+async function runRecoveryOperation(
+  operation: AuthOperation,
+
+  execute: () => Promise<unknown>,
+
+  set: (state: Partial<AuthState>) => void,
+
+  get: () => AuthState,
+
+  reconcileSession = false,
+): Promise<AuthOperationResult> {
+  if (
+    get().activeOperation !== null
+  ) {
+    return busyResult();
+  }
+
+  set({
+    activeOperation: operation,
+
+    error: null,
+
+    errorCode: null,
+  });
+
+  try {
+    await execute();
+
+    // Verification or password reset may
+    // invalidate an existing session.
+
+    if (reconcileSession) {
+      try {
+        const session =
+          await getCustomerSession();
+
+        set(
+          sessionState(session),
+        );
+      } catch {
+        // The recovery operation succeeded,
+        // but the current session state
+        // could not be confirmed.
+
+        set({
+          customer: null,
+
+          expiresAt: null,
+
+          status: "error",
+
+          initialized: false,
+        });
+      }
+    }
+
+    return SUCCESS;
+  } catch (error) {
+    const failure =
+      resolveError(error);
+
+    // A network failure may occur after
+    // the server changed the password.
+
+    if (reconcileSession) {
+      try {
+        const session =
+          await getCustomerSession();
+
+        set(
+          sessionState(session),
+        );
+      } catch {
+        set({
+          customer: null,
+
+          expiresAt: null,
+
+          status: "error",
+
+          initialized: false,
+        });
+      }
+    }
+
+    set({
+      error: failure.message,
+
+      errorCode: failure.code,
+    });
+
+    return {
+      success: false,
+
+      ...failure,
+    };
+  } finally {
+    set({
+      activeOperation: null,
+    });
+  }
+}
 
 // ==========================================
 // Authentication Store
@@ -552,6 +694,74 @@ export const useAuthStore =
             activeOperation: null,
           });
         }
+      },
+
+      // ====================================
+      // Verify Customer Email
+      // ====================================
+
+      verifyEmail: async (input) => {
+        return runRecoveryOperation(
+          "verify-email",
+
+          () => verifyCustomerEmail(input),
+
+          set,
+
+          get,
+
+          true,
+        );
+      },
+
+      // ====================================
+      // Resend Verification Code
+      // ====================================
+
+      resendVerification: async (input) => {
+        return runRecoveryOperation(
+          "resend-verification",
+
+          () => resendCustomerVerification(input),
+
+          set,
+
+          get,
+        );
+      },
+
+      // ====================================
+      // Request Password Reset
+      // ====================================
+
+      forgotPassword: async (input) => {
+        return runRecoveryOperation(
+          "forgot-password",
+
+          () => forgotCustomerPassword(input),
+
+          set,
+
+          get,
+        );
+      },
+
+      // ====================================
+      // Reset Customer Password
+      // ====================================
+
+      resetPassword: async (input) => {
+        return runRecoveryOperation(
+          "reset-password",
+
+          () => resetCustomerPassword(input),
+
+          set,
+
+          get,
+
+          true,
+        );
       },
 
       // ====================================

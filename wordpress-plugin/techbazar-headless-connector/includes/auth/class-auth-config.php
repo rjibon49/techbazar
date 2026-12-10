@@ -30,6 +30,14 @@ final class TBHC_Auth_Config {
     public const REGISTRATION_WINDOW_SECONDS = 3600;
     public const LOGIN_IP_LIMIT = 30;
     public const LOGIN_ACCOUNT_LIMIT = 5;
+    public const VERIFICATION_MAXIMUM_ATTEMPTS = 5;
+    public const VERIFICATION_RESEND_COOLDOWN = 60;
+    public const VERIFICATION_EMAIL_LIMIT = 5;
+    public const VERIFICATION_IP_LIMIT = 20;
+    public const RECOVERY_EMAIL_LIMIT = 3;
+    public const RECOVERY_IP_LIMIT = 15;
+    public const RECOVERY_WINDOW_SECONDS = 3600;
+    public const RECOVERY_TOKEN_BYTES = 32;
 
     // ======================================
     // Resolve Private Service Secret
@@ -124,5 +132,27 @@ final class TBHC_Auth_Config {
         return self::configured() &&
             defined('TBHC_AUTH_LOGIN_ENABLED') &&
             constant('TBHC_AUTH_LOGIN_ENABLED') === true;
+    }
+
+    // ==========================================
+    // Email Verification Feature Gate
+    // ==========================================
+
+    public static function verification_enabled(): bool {
+
+        return self::configured() &&
+            defined('TBHC_AUTH_VERIFICATION_ENABLED') &&
+            constant('TBHC_AUTH_VERIFICATION_ENABLED') === true;
+    }
+
+    // ==========================================
+    // Password Recovery Feature Gate
+    // ==========================================
+
+    public static function recovery_enabled(): bool {
+
+        return self::configured() &&
+            defined('TBHC_AUTH_RECOVERY_ENABLED') &&
+            constant('TBHC_AUTH_RECOVERY_ENABLED') === true;
     }
 }

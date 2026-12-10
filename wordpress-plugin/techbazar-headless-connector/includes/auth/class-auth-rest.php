@@ -18,18 +18,12 @@ final class TBHC_Auth_REST {
 
         add_action(
             'rest_api_init',
-            [
-                self::class,
-                'register_routes'
-            ]
+            [self::class, 'register_routes']
         );
 
         add_filter(
             'rest_post_dispatch',
-            [
-                self::class,
-                'protect_auth_responses'
-            ],
+            [self::class, 'protect_auth_responses'],
             100,
             3
         );
@@ -46,107 +40,83 @@ final class TBHC_Auth_REST {
             'authorize_service'
         ];
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/health',
-            [
-                'methods' =>
-                    WP_REST_Server::READABLE,
+        $routes = [
 
-                'callback' => [
-                    self::class,
-                    'health'
-                ],
+            '/auth/health' => [
+                WP_REST_Server::READABLE,
+                [self::class, 'health'],
+            ],
 
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+            '/auth/session' => [
+                WP_REST_Server::READABLE,
+                [self::class, 'session'],
+            ],
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/session',
-            [
-                'methods' =>
-                    WP_REST_Server::READABLE,
+            '/auth/session/revoke' => [
+                WP_REST_Server::CREATABLE,
+                [self::class, 'revoke_session'],
+            ],
 
-                'callback' => [
-                    self::class,
-                    'session'
-                ],
+            '/auth/register' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Registration::class, 'register'],
+            ],
 
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+            '/auth/login' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Login::class, 'login'],
+            ],
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/session/revoke',
-            [
-                'methods' =>
-                    WP_REST_Server::CREATABLE,
+            '/auth/logout-all' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Login::class, 'logout_all'],
+            ],
 
-                'callback' => [
-                    self::class,
-                    'revoke_session'
-                ],
+            '/auth/verify-email' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Recovery::class, 'verify_email'],
+            ],
 
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+            '/auth/resend-verification' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Recovery::class, 'resend_verification'],
+            ],
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/register',
-            [
-                'methods' =>
-                    WP_REST_Server::CREATABLE,
+            '/auth/forgot-password' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Recovery::class, 'forgot_password'],
+            ],
 
-                'callback' => [
-                    TBHC_Auth_Registration::class,
-                    'register'
-                ],
+            '/auth/reset-password' => [
+                WP_REST_Server::CREATABLE,
+                [TBHC_Auth_Recovery::class, 'reset_customer_password'],
+            ],
 
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+            '/auth/account/cart' => [
+                ['GET', 'POST'],
+                [TBHC_Auth_Account_Data::class, 'cart'],
+            ],
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/login',
-            [
-                'methods' =>
-                    WP_REST_Server::CREATABLE,
+            '/auth/account/wishlist' => [
+                ['GET', 'POST'],
+                [TBHC_Auth_Account_Data::class, 'wishlist'],
+            ],
+        ];
 
-                'callback' => [
-                    TBHC_Auth_Login::class,
-                    'login'
-                ],
+        foreach ($routes as $route => $definition) {
 
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+            register_rest_route(
+                TBHC_Auth_Config::REST_NAMESPACE,
+                $route,
+                [
+                    'methods' => $definition[0],
 
-        register_rest_route(
-            TBHC_Auth_Config::REST_NAMESPACE,
-            '/auth/logout-all',
-            [
-                'methods' =>
-                    WP_REST_Server::CREATABLE,
+                    'callback' => $definition[1],
 
-                'callback' => [
-                    TBHC_Auth_Login::class,
-                    'logout_all'
-                ],
-
-                'permission_callback' =>
-                    $permission,
-            ]
-        );
+                    'permission_callback' => $permission,
+                ]
+            );
+        }
     }
 
     // ======================================
@@ -164,8 +134,7 @@ final class TBHC_Auth_REST {
                     'error' =>
                         'Authentication is temporarily unavailable.',
 
-                    'code' =>
-                        'AUTH_UNAVAILABLE',
+                    'code' => 'AUTH_UNAVAILABLE',
                 ],
                 503
             );
@@ -174,6 +143,14 @@ final class TBHC_Auth_REST {
         $database_ready =
             TBHC_Auth_Database::ready() &&
             TBHC_Auth_Database::verify_table();
+
+        $challenge_ready =
+            TBHC_Auth_Challenge::ready() &&
+            TBHC_Auth_Challenge::verify_table();
+
+        $account_data_ready =
+            TBHC_Auth_Account_Data::ready() &&
+            TBHC_Auth_Account_Data::verify_table();
 
         return TBHC_Auth_Response::json(
             [
@@ -189,8 +166,7 @@ final class TBHC_Auth_REST {
                 'sessions' => $database_ready,
 
                 'sessionDatabase' => [
-                    'ready' =>
-                        $database_ready,
+                    'ready' => $database_ready,
 
                     'schemaVersion' =>
                         TBHC_Auth_Database::SCHEMA_VERSION,
@@ -202,7 +178,8 @@ final class TBHC_Auth_REST {
                 ],
 
                 'registration' =>
-                    TBHC_Auth_Registration::ready(),
+                    TBHC_Auth_Registration::ready() &&
+                    $challenge_ready,
 
                 'registrationDatabase' => [
                     'ready' =>
@@ -220,9 +197,33 @@ final class TBHC_Auth_REST {
 
                 'logoutAll' => $database_ready,
 
-                'emailVerification' => false,
+                'emailVerification' =>
+                    TBHC_Auth_Recovery::verification_ready() &&
+                    $challenge_ready,
 
-                'passwordRecovery' => false,
+                'passwordRecovery' =>
+                    TBHC_Auth_Recovery::recovery_ready() &&
+                    $challenge_ready,
+
+                'challengeDatabase' => [
+                    'ready' => $challenge_ready,
+
+                    'schemaVersion' =>
+                        TBHC_Auth_Challenge::SCHEMA_VERSION,
+                ],
+                
+                'accountData' =>
+                    TBHC_Auth_Account_Data::enabled() &&
+                    $account_data_ready &&
+                    $database_ready,
+
+                'accountDataDatabase' => [
+
+                    'ready' => $account_data_ready,
+
+                    'schemaVersion' =>
+                        TBHC_Auth_Account_Data::SCHEMA_VERSION,
+                ],
             ],
             200
         );
@@ -237,26 +238,20 @@ final class TBHC_Auth_REST {
     ): WP_REST_Response|WP_Error {
 
         $token =
-            TBHC_Auth_Session::from_request(
-                $request
-            );
+            TBHC_Auth_Session::from_request($request);
 
         if (is_wp_error($token)) {
             return $token;
         }
 
         $result =
-            TBHC_Auth_Session::validate(
-                $token
-            );
+            TBHC_Auth_Session::validate($token);
 
         if (is_wp_error($result)) {
             return $result;
         }
 
-        return TBHC_Auth_Response::json(
-            $result
-        );
+        return TBHC_Auth_Response::json($result);
     }
 
     // ======================================
@@ -268,27 +263,21 @@ final class TBHC_Auth_REST {
     ): WP_REST_Response|WP_Error {
 
         $token =
-            TBHC_Auth_Session::from_request(
-                $request
-            );
+            TBHC_Auth_Session::from_request($request);
 
         if (is_wp_error($token)) {
             return $token;
         }
 
         $result =
-            TBHC_Auth_Session::revoke(
-                $token
-            );
+            TBHC_Auth_Session::revoke($token);
 
         if (is_wp_error($result)) {
             return $result;
         }
 
         return TBHC_Auth_Response::json(
-            [
-                'success' => true,
-            ]
+            ['success' => true]
         );
     }
 

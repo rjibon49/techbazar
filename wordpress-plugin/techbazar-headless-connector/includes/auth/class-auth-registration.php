@@ -26,6 +26,7 @@ final class TBHC_Auth_Registration {
             TBHC_Auth_Config::terms_version() !== '' &&
             TBHC_Auth_Rate_Limit::ready() &&
             TBHC_Auth_Database::ready() &&
+            TBHC_Auth_Recovery::verification_ready() &&
             function_exists('wc_create_new_customer');
     }
 

@@ -2,8 +2,8 @@
 /**
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
- * Description: Modular headless WooCommerce connector with storefront configuration, navigation, banners, homepage, footer, secure cache synchronization, and customer authentication.
- * Version: 1.9.0
+ * Description: Modular headless WooCommerce connector with storefront configuration, secure cache synchronization, customer authentication, email verification, and customer account data.
+ * Version: 1.11.0
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.9.0');
+define('TBHC_VERSION', '1.11.0');
 
 define('TBHC_FILE', __FILE__);
 
@@ -58,7 +58,7 @@ require_once TBHC_PATH .
     'includes/class-webhooks.php';
 
 // ==========================================
-// Authentication Modules
+// Authentication Foundation
 // ==========================================
 
 require_once TBHC_PATH .
@@ -82,11 +82,39 @@ require_once TBHC_PATH .
 require_once TBHC_PATH .
     'includes/auth/class-auth-rate-limit.php';
 
+// ==========================================
+// Verification and Password Recovery
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-challenge.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-mail.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-recovery.php';
+
+// ==========================================
+// Customer Authentication Services
+// ==========================================
+
 require_once TBHC_PATH .
     'includes/auth/class-auth-registration.php';
 
 require_once TBHC_PATH .
     'includes/auth/class-auth-login.php';
+
+// ==========================================
+// Customer Account Data
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-account-data.php';
+
+// ==========================================
+// Authentication REST API
+// ==========================================
 
 require_once TBHC_PATH .
     'includes/auth/class-auth-rest.php';
@@ -111,11 +139,17 @@ function tbhc_initialize(): void {
 
     TBHC_Webhooks::init();
 
-    // Authentication lifecycle.
+    // Authentication database lifecycle.
 
     TBHC_Auth_Database::init();
 
     TBHC_Auth_Rate_Limit::init();
+
+    TBHC_Auth_Challenge::init();
+
+    // Customer account data lifecycle.
+
+    TBHC_Auth_Account_Data::init();
 
     // Prevent pending customer login.
 
@@ -168,6 +202,8 @@ function tbhc_activate(): void {
         }
     }
 
+    // Session database.
+
     if (!TBHC_Auth_Database::ready()) {
 
         TBHC_Auth_Database::install();
@@ -177,9 +213,25 @@ function tbhc_activate(): void {
         TBHC_Auth_Database::schedule_cleanup();
     }
 
+    // Authentication rate limit database.
+
     if (!TBHC_Auth_Rate_Limit::ready()) {
 
         TBHC_Auth_Rate_Limit::install();
+    }
+
+    // Verification and recovery database.
+
+    if (!TBHC_Auth_Challenge::ready()) {
+
+        TBHC_Auth_Challenge::install();
+    }
+
+    // Customer account data database.
+
+    if (!TBHC_Auth_Account_Data::ready()) {
+
+        TBHC_Auth_Account_Data::install();
     }
 }
 
