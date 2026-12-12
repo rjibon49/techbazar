@@ -3,7 +3,7 @@
  * Plugin Name: TechBazar Headless Connector
  * Plugin URI: https://dakpion.com/
  * Description: Modular headless WooCommerce connector with storefront configuration, secure cache synchronization, customer authentication, email verification, and customer account data.
- * Version: 1.13.0
+ * Version: 1.13.8
  * Author: Dakpion
  * Author URI: https://dakpion.com/
  * Requires at least: 6.5
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
 // Plugin Constants
 // ==========================================
 
-define('TBHC_VERSION', '1.13.0');
+define('TBHC_VERSION', '1.13.8');
 
 define('TBHC_FILE', __FILE__);
 
@@ -123,6 +123,40 @@ require_once TBHC_PATH .
     'includes/auth/class-auth-cart-migration.php';
 
 // ==========================================
+// Customer Addresses and Checkout Draft
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-addresses.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-checkout-draft.php';
+
+// ==========================================
+// Guest Cart Context Verification
+// ==========================================
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-guest-cart-context.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-native-cart-context.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-native-cart-preflight.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-native-cart-import.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-headless-native-import.php';
+
+require_once TBHC_PATH .
+    'includes/auth/class-auth-native-cart-operations.php';
+
+require_once __DIR__ . '/includes/auth/class-auth-unified-native-cart.php';
+
+// ==========================================
 // Authentication REST API
 // ==========================================
 
@@ -170,6 +204,10 @@ function tbhc_initialize(): void {
     // Customer cart migration lifecycle.
 
     TBHC_Auth_Cart_Migration::init();
+
+    // Customer checkout draft lifecycle.
+
+    TBHC_Auth_Checkout_Draft::init();
 
     // Prevent pending customer login.
 
@@ -277,6 +315,12 @@ function tbhc_activate(): void {
     if (!TBHC_Auth_Cart_Migration::ready()) {
 
         TBHC_Auth_Cart_Migration::install();
+    }
+
+    // Customer checkout draft database.
+
+    if (!TBHC_Auth_Checkout_Draft::ready()) {
+        TBHC_Auth_Checkout_Draft::install();
     }
 }
 

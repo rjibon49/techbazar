@@ -1,12 +1,14 @@
 import "client-only";
 
-import {
-  useAuthStore,
-} from "@/stores/auth-store";
+import { useAuthStore } from "@/stores/auth-store";
 
 import {
   useAccountWishlistStore,
 } from "@/stores/account-wishlist-store";
+
+import {
+  ACCOUNT_WISHLIST_UI_ENABLED,
+} from "@/lib/wishlist/account-config";
 
 // ==========================================
 // Lifecycle Configuration
@@ -18,29 +20,34 @@ const CHANNEL_NAME =
 const STORAGE_SIGNAL =
   "techbazar_auth_changed_v1";
 
+const IDENTITY_OPERATIONS = new Set([
+  "login",
+  "logout",
+  "logout-all",
+  "reset-password",
+  "verify-email",
+]);
+
 // ==========================================
-// Account Lifecycle
+// Global Authentication Lifecycle
 // ==========================================
 
-export function startAccountLifecycle():
-  () => void {
-
+export function startAccountLifecycle(): () => void {
   let disposed = false;
-
   let refreshing = false;
-
   let pendingRefresh = false;
 
-  let channel:
-    BroadcastChannel | null = null;
+  let channel: BroadcastChannel | null = null;
 
   let expiryTimer:
-    ReturnType<typeof setTimeout> | null =
-      null;
+    ReturnType<typeof setTimeout> | null = null;
 
   let previousCustomerId =
-    useAuthStore.getState()
-      .customer?.id ?? null;
+    useAuthStore.getState().customer?.id ?? null;
+
+  // ========================================
+  // Private Account State
+  // ========================================
 
   function resetPrivateData(): void {
     useAccountWishlistStore
@@ -49,19 +56,22 @@ export function startAccountLifecycle():
   }
 
   // ========================================
-  // Authentication Expiration
+  // Session Expiration
   // ========================================
 
   function clearExpiryTimer(): void {
     if (expiryTimer !== null) {
       clearTimeout(expiryTimer);
-
       expiryTimer = null;
     }
   }
 
   function scheduleExpiry(): void {
     clearExpiryTimer();
+
+    if (disposed) {
+      return;
+    }
 
     const auth =
       useAuthStore.getState();
@@ -74,14 +84,12 @@ export function startAccountLifecycle():
     }
 
     const remaining =
-      Date.parse(auth.expiresAt) -
-      Date.now();
+      Date.parse(auth.expiresAt) - Date.now();
 
-    if (!Number.isFinite(remaining)) {
-      return;
-    }
-
-    if (remaining <= 0) {
+    if (
+      !Number.isFinite(remaining) ||
+      remaining <= 0
+    ) {
       resetPrivateData();
       return;
     }
@@ -89,15 +97,66 @@ export function startAccountLifecycle():
     expiryTimer = setTimeout(
       () => {
         resetPrivateData();
-
-        void revalidate();
+        requestRefresh();
       },
-
       Math.min(
         remaining + 100,
         2147483647,
       ),
     );
+  }
+
+  // ========================================
+  // Queue Session Revalidation
+  // ========================================
+
+  function requestRefresh(): void {
+    if (disposed) {
+      return;
+    }
+
+    pendingRefresh = true;
+
+    queueMicrotask(() => {
+      if (!disposed) {
+        void revalidate();
+      }
+    });
+  }
+
+  // ========================================
+  // Synchronize Private Account Data
+  // ========================================
+
+  async function synchronizeAccountData():
+    Promise<void> {
+
+    if (disposed) {
+      return;
+    }
+
+    const auth =
+      useAuthStore.getState();
+
+    if (
+      auth.status !== "authenticated" ||
+      auth.customer === null
+    ) {
+      resetPrivateData();
+      return;
+    }
+
+    if (ACCOUNT_WISHLIST_UI_ENABLED) {
+      await useAccountWishlistStore
+        .getState()
+        .initialize();
+    } else {
+      resetPrivateData();
+    }
+
+    if (!disposed) {
+      scheduleExpiry();
+    }
   }
 
   // ========================================
@@ -107,25 +166,25 @@ export function startAccountLifecycle():
   async function revalidate():
     Promise<void> {
 
-    if (disposed) {
+    if (
+      disposed ||
+      refreshing ||
+      !pendingRefresh
+    ) {
       return;
     }
 
     if (
-      refreshing ||
-      useAuthStore.getState()
-        .activeOperation !== null
+      useAuthStore.getState().activeOperation !== null
     ) {
-      pendingRefresh = true;
-
       return;
     }
 
     refreshing = true;
-
     pendingRefresh = false;
 
     resetPrivateData();
+    clearExpiryTimer();
 
     try {
       const result =
@@ -135,36 +194,21 @@ export function startAccountLifecycle():
 
       if (
         disposed ||
-        !result.success
+        !result.success ||
+        pendingRefresh
       ) {
         return;
       }
 
-      const auth =
-        useAuthStore.getState();
-
-      if (
-        auth.status === "authenticated" &&
-        auth.customer !== null
-      ) {
-        await useAccountWishlistStore
-          .getState()
-          .initialize();
-      }
-
-      if (!disposed) {
-        scheduleExpiry();
-      }
+      await synchronizeAccountData();
     } finally {
       refreshing = false;
 
       if (
         pendingRefresh &&
-        !disposed &&
-        useAuthStore.getState()
-          .activeOperation === null
+        !disposed
       ) {
-        void revalidate();
+        requestRefresh();
       }
     }
   }
@@ -182,36 +226,32 @@ export function startAccountLifecycle():
 
         return;
       } catch {
-        // Fall back to a storage signal.
+        // Fall back to storage events.
       }
     }
 
     try {
       window.localStorage.setItem(
         STORAGE_SIGNAL,
-
         crypto.randomUUID(),
       );
     } catch {
-      // Visibility-based revalidation
-      // remains available.
+      // Visibility-based validation remains available.
     }
   }
 
   // ========================================
-  // Cross-Tab Handlers
+  // Cross-Tab Synchronization
   // ========================================
 
   function handleMessage(
     event: MessageEvent,
   ): void {
     if (
-      event.data?.type ===
-      "session-changed"
+      event.data?.type === "session-changed"
     ) {
       resetPrivateData();
-
-      void revalidate();
+      requestRefresh();
     }
   }
 
@@ -222,27 +262,26 @@ export function startAccountLifecycle():
       event.key === STORAGE_SIGNAL
     ) {
       resetPrivateData();
-
-      void revalidate();
+      requestRefresh();
     }
   }
 
   function handleVisibility(): void {
     if (
-      document.visibilityState ===
-      "visible"
+      document.visibilityState === "visible"
     ) {
-      void revalidate();
+      requestRefresh();
     }
   }
 
   // ========================================
-  // Authentication Subscription
+  // Monitor Authentication Changes
   // ========================================
 
   const unsubscribe =
     useAuthStore.subscribe(
       (state, previous) => {
+
         if (disposed) {
           return;
         }
@@ -253,34 +292,27 @@ export function startAccountLifecycle():
             : null;
 
         const operationStarted =
+          state.activeOperation !== null &&
           previous.activeOperation !==
-            state.activeOperation &&
+            state.activeOperation;
 
-          state.activeOperation !== null;
-
-        const changingIdentity =
+        const identityChanging =
           operationStarted &&
-          (
-            state.activeOperation === "login" ||
-            state.activeOperation === "logout" ||
-            state.activeOperation === "logout-all" ||
-            state.activeOperation === "reset-password" ||
-            state.activeOperation === "verify-email"
+          IDENTITY_OPERATIONS.has(
+            state.activeOperation ?? "",
           );
 
         if (
-          changingIdentity ||
-          customerId !== previousCustomerId ||
+          identityChanging ||
+          previousCustomerId !== customerId ||
           state.status === "error" ||
           state.status === "guest"
         ) {
           resetPrivateData();
-
           clearExpiryTimer();
         }
 
-        previousCustomerId =
-          customerId;
+        previousCustomerId = customerId;
 
         const completedOperation =
           previous.activeOperation !== null &&
@@ -290,47 +322,45 @@ export function startAccountLifecycle():
           return;
         }
 
-        const identityMutation =
-          previous.activeOperation === "login" ||
-          previous.activeOperation === "logout" ||
-          previous.activeOperation === "logout-all" ||
-          previous.activeOperation === "reset-password" ||
-          previous.activeOperation === "verify-email";
+        const identityChanged =
+          IDENTITY_OPERATIONS.has(
+            previous.activeOperation ?? "",
+          );
 
-        if (identityMutation) {
+        if (identityChanged) {
           broadcast();
+          requestRefresh();
+          return;
+        }
 
-          void revalidate();
-
+        if (pendingRefresh) {
+          requestRefresh();
           return;
         }
 
         if (
-          pendingRefresh &&
-          !refreshing
+          previous.activeOperation === "session" &&
+          !refreshing &&
+          state.status === "authenticated"
         ) {
-          void revalidate();
+          requestRefresh();
         }
       },
     );
 
   // ========================================
-  // Register Listeners
+  // Register Browser Listeners
   // ========================================
 
   if (
-    typeof BroadcastChannel !==
-    "undefined"
+    typeof BroadcastChannel !== "undefined"
   ) {
     try {
       channel =
-        new BroadcastChannel(
-          CHANNEL_NAME,
-        );
+        new BroadcastChannel(CHANNEL_NAME);
 
       channel.addEventListener(
         "message",
-
         handleMessage,
       );
     } catch {
@@ -340,17 +370,15 @@ export function startAccountLifecycle():
 
   window.addEventListener(
     "storage",
-
     handleStorage,
   );
 
   document.addEventListener(
     "visibilitychange",
-
     handleVisibility,
   );
 
-  void revalidate();
+  requestRefresh();
 
   // ========================================
   // Cleanup
@@ -358,17 +386,14 @@ export function startAccountLifecycle():
 
   return () => {
     disposed = true;
-
     pendingRefresh = false;
 
     clearExpiryTimer();
-
     unsubscribe();
 
     if (channel) {
       channel.removeEventListener(
         "message",
-
         handleMessage,
       );
 
@@ -377,13 +402,11 @@ export function startAccountLifecycle():
 
     window.removeEventListener(
       "storage",
-
       handleStorage,
     );
 
     document.removeEventListener(
       "visibilitychange",
-
       handleVisibility,
     );
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { UNIFIED_CART_ENABLED, currentCartOwner } from "./storefront-cart-mode";
+
 import {
   cartSchema,
   type Cart,
@@ -11,6 +13,14 @@ import type {
   RemoveCartItemInput,
   CartCouponInput,
 } from "./mutation-schemas";
+
+let accountScope: string | null = null;
+let generation = 0;
+
+export function invalidateCartClientContext(): void {
+  accountScope = null;
+  generation += 1;
+}
 
 // ==========================================
 // Browser Cart API Error
@@ -83,12 +93,21 @@ async function requestCart(
   body?: CartBody,
   action?: CartAction,
 ): Promise<Cart> {
+  const owner = currentCartOwner();
+  const requestGeneration = generation;
+  if (UNIFIED_CART_ENABLED && owner === undefined) {
+    throw new CartClientError("Checking your account. Please retry shortly.", 409, "CART_AUTH_PENDING");
+  }
+  const isCustomer = UNIFIED_CART_ENABLED && owner !== "guest";
+  if (isCustomer && method !== "GET" && !accountScope) {
+    throw new CartClientError("Refresh your account cart before changing it.", 409, "ACCOUNT_CART_SCOPE_REQUIRED");
+  }
   try {
     const endpoint = action
       ? `/api/cart?action=${encodeURIComponent(action)}`
       : "/api/cart";
 
-    const response = await fetch(
+    let response = await fetch(
       endpoint,
       {
         method,
@@ -96,11 +115,16 @@ async function requestCart(
         credentials: "same-origin",
 
         cache: "no-store",
+        redirect: "error",
 
         headers: {
           Accept: "application/json",
 
           "X-TechBazar-Cart": "1",
+          ...(UNIFIED_CART_ENABLED ? { "X-TechBazar-Cart-Owner": owner ?? "" } : {}),
+          ...(isCustomer && method !== "GET" && accountScope
+            ? { "X-TechBazar-Cart-Scope": accountScope }
+            : {}),
 
           ...(body !== undefined
             ? {
@@ -117,9 +141,24 @@ async function requestCart(
           : {}),
 
         signal:
-          AbortSignal.timeout(35000),
+          AbortSignal.timeout(isCustomer ? 90000 : 65000),
       },
     );
+
+    // Activation is a separate authenticated POST, never a mutation replay.
+    // Only an initial read can trigger automatic migration.
+    if (isCustomer && method === "GET" && response.status === 409 &&
+        process.env.NEXT_PUBLIC_UNIFIED_NATIVE_ENABLED === "true") {
+      const failure: unknown = await response.clone().json().catch(() => null);
+      if (asRecord(failure)?.code === "NATIVE_ACTIVATION_REQUIRED" &&
+          generation === requestGeneration && currentCartOwner() === owner) {
+        response = await fetch("/api/cart/native-activate", {
+          method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+          headers: { Accept:"application/json", "X-TechBazar-Auth":"1", "X-TechBazar-Cart-Owner":owner ?? "" },
+          signal: AbortSignal.timeout(65000),
+        });
+      }
+    }
 
     let payload: unknown;
 
@@ -133,6 +172,9 @@ async function requestCart(
       );
     }
 
+    if (UNIFIED_CART_ENABLED && (generation !== requestGeneration || currentCartOwner() !== owner)) {
+      throw new CartClientError("Your shopping session changed.", 409, "CART_OWNER_CHANGED");
+    }
     const data = asRecord(payload);
 
     // ======================================
@@ -150,6 +192,7 @@ async function requestCart(
           ? data.code
           : "CART_REQUEST_FAILED";
 
+      if (isCustomer) accountScope = null;
       const parsedCart =
         cartSchema.safeParse(data?.cart);
 
@@ -157,7 +200,7 @@ async function requestCart(
         message,
         response.status,
         code,
-        parsedCart.success
+        !UNIFIED_CART_ENABLED && parsedCart.success
           ? parsedCart.data
           : undefined,
       );
@@ -178,6 +221,16 @@ async function requestCart(
       );
     }
 
+    if (UNIFIED_CART_ENABLED && owner === "guest" && data?.ownerId !== null) {
+      throw new CartClientError("Guest cart identity could not be verified.", 409, "CART_OWNER_CHANGED");
+    }
+    if (isCustomer) {
+      if (String(data?.ownerId) !== owner || typeof data?.scope !== "string" || !/^[a-f0-9]{64}$/.test(data.scope)) {
+        accountScope = null;
+        throw new CartClientError("Account cart identity could not be verified.", 409, "CART_OWNER_CHANGED");
+      }
+      accountScope = data.scope;
+    }
     return parsed.data;
   } catch (error) {
     if (

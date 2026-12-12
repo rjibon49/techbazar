@@ -3,6 +3,7 @@ import type {
 } from "next/server";
 
 import { env } from "@/config/env";
+import { requireCustomerCartOwner } from "@/lib/cart/account-owner";
 
 import {
   AuthError,
@@ -88,6 +89,22 @@ function handleGatewayError(
   return handleAuthError(error);
 }
 
+// Bind the response to the authenticated account and session.
+async function verifiedOwner(request: NextRequest) {
+  return requireCustomerCartOwner(request);
+}
+
+async function confirmOwner(
+  request: NextRequest,
+  initial: Awaited<ReturnType<typeof verifiedOwner>>,
+) {
+  const current = await verifiedOwner(request);
+  if (current.customer.id !== initial.customer.id ||
+      current.authToken !== initial.authToken) {
+    throw new AuthError("SESSION_EXPIRED");
+  }
+}
+
 // ==========================================
 // GET — Retrieve Customer Account Cart
 // ==========================================
@@ -106,12 +123,15 @@ export async function GET(
   try {
     validateAuthRequest(request);
 
+    const owner = await verifiedOwner(request);
+
     const result =
       await readAccountCart(
         request,
       );
 
-    return authJson(result);
+    await confirmOwner(request, owner);
+    return authJson({ ...result, ownerId: owner.customer.id });
   } catch (error) {
     return handleGatewayError(error);
   }
@@ -155,6 +175,8 @@ export async function POST(
       );
     }
 
+    const owner = await verifiedOwner(request);
+
     const result =
       await executeAccountCartAction(
         request,
@@ -162,7 +184,8 @@ export async function POST(
         parsed.data,
       );
 
-    return authJson(result);
+    await confirmOwner(request, owner);
+    return authJson({ ...result, ownerId: owner.customer.id });
   } catch (error) {
     return handleGatewayError(error);
   }

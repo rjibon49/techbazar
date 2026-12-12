@@ -1,6 +1,8 @@
 "use client";
 
 import { create } from "zustand";
+import { useAuthStore } from "@/stores/auth-store";
+import { UNIFIED_CART_ENABLED, currentCartOwner } from "@/lib/cart/storefront-cart-mode";
 
 import type {
   Cart,
@@ -12,6 +14,7 @@ import type {
 
 import {
   CartClientError,
+  invalidateCartClientContext,
   fetchCart,
 
   addCartItem as requestAddCartItem,
@@ -111,396 +114,153 @@ interface CartState {
   clearError: () => void;
 }
 
-// ==========================================
-// Shared Request Coordination
-// ==========================================
+// One operation at a time per tab. The account gateway separately checks
+// session-bound scopes and atomically commits the expected revision.
+let epoch = 0;
+let knownOwner = currentCartOwner();
+let refreshPending = false;
+let pending: Promise<CartOperationResult> | null = null;
+let pendingKind: "read" | "mutation" | null = null;
 
-let initializationPromise:
-  | Promise<CartOperationResult>
-  | null = null;
+const ok = (): CartOperationResult => ({ success: true });
+const fail = (code: string, message: string): CartOperationResult => ({ success: false, code, message });
+const busy = () => fail("CART_BUSY", "Please wait until the current cart operation completes.");
+const changed = () => fail("CART_OWNER_CHANGED", "Your shopping session changed. Refresh your cart.");
+const authPending = () => fail("CART_AUTH_PENDING", "Checking your account. Please retry shortly.");
 
-function busyResult(): CartOperationResult {
-  return {
-    success: false,
-
-    message:
-      "Please wait until the current cart operation completes.",
-
-    code: "CART_BUSY",
-  };
+function normalizeError(error: unknown) {
+  if (error instanceof CartClientError) return { code: error.code, message: error.message, cart: error.cart };
+  return { code: "CART_UNKNOWN_ERROR", message: "An unexpected shopping cart error occurred.", cart: undefined };
 }
 
-// ==========================================
-// Normalize Client Errors
-// ==========================================
+function isCurrent(version: number, owner: string | undefined): boolean {
+  return epoch === version && currentCartOwner() === owner;
+}
 
-function normalizeError(
-  error: unknown,
-) {
-  if (
-    error instanceof CartClientError
-  ) {
-    return {
-      message: error.message,
-      code: error.code,
-      cart: error.cart,
-    };
+function drainRefresh(): void {
+  if (!refreshPending || pending || currentCartOwner() === undefined) return;
+  refreshPending = false;
+  void useCartStore.getState().refresh();
+}
+
+export const useCartStore = create<CartState>()((set, get) => {
+  function start(
+    mutation: CartMutation | null,
+    operation: () => Promise<Cart>,
+    itemKey: string | null = null,
+  ): Promise<CartOperationResult> {
+    if (pending) return Promise.resolve(busy());
+    const owner = currentCartOwner();
+    if (owner === undefined) return Promise.resolve(authPending());
+    const version = epoch;
+    const current = () => isCurrent(version, owner);
+    pendingKind = mutation ? "mutation" : "read";
+
+    // Publish the operation promise before state notifications or network work.
+    // All state updates following network responses are identity-guarded.
+    const task = Promise.resolve().then(async (): Promise<CartOperationResult> => {
+      try {
+        if (!current()) return changed();
+        if (mutation && !get().initialized) {
+          const initial = await fetchCart();
+          if (!current()) return changed();
+          set({ cart: initial, initialized: true, status: "ready" });
+        }
+        if (!current()) return changed();
+        const cart = await operation();
+        if (!current()) return changed();
+        set({ cart, initialized: true, status: "ready", error: null, errorCode: null });
+        return ok();
+      } catch (error) {
+        if (!current()) return changed();
+        const failure = normalizeError(error);
+        // Do not accept embedded error cart data in owner-aware mode.
+        let latest = UNIFIED_CART_ENABLED ? undefined : failure.cart;
+        if (failure.code === "CART_SESSION_EXPIRED" || failure.code === "CART_SESSION_REQUIRED") {
+          set({ cart: null, initialized: false });
+        }
+        if (mutation && !latest && failure.code !== "CART_OWNER_CHANGED" && failure.code !== "CART_AUTH_PENDING") {
+          try {
+            // Read only. Never retry a mutation that may already have committed.
+            latest = await fetchCart();
+          } catch { /* Require a manual refresh. */ }
+        }
+        if (!current()) return changed();
+        set({
+          cart: latest ?? (UNIFIED_CART_ENABLED ? null : get().cart),
+          initialized: Boolean(latest),
+          status: latest ? "ready" : "error",
+          error: failure.message,
+          errorCode: failure.code,
+        });
+        return fail(failure.code, failure.message);
+      } finally {
+        pending = null;
+        pendingKind = null;
+        set({ isMutating: false, activeMutation: null, pendingItemKey: null });
+        drainRefresh();
+      }
+    });
+    pending = task;
+    set({
+      ...(mutation ? { isMutating: true, activeMutation: mutation, pendingItemKey: itemKey } : { status: "loading" as const }),
+      error: null,
+      errorCode: null,
+    });
+    return task;
   }
 
   return {
-    message:
-      "An unexpected shopping cart error occurred.",
+    cart: null,
+    status: "idle",
+    initialized: false,
+    isMutating: false,
+    activeMutation: null,
+    pendingItemKey: null,
+    error: null,
+    errorCode: null,
 
-    code:
-      "CART_UNKNOWN_ERROR",
-
-    cart: undefined,
-  };
-}
-
-// ==========================================
-// Zustand Cart Store
-// ==========================================
-
-export const useCartStore =
-  create<CartState>()(
-    (set, get) => {
-      // ====================================
-      // Perform a Serialized Mutation
-      // ====================================
-
-      async function performMutation(
-        mutation: CartMutation,
-        operation: () => Promise<Cart>,
-        itemKey: string | null = null,
-      ): Promise<CartOperationResult> {
-        if (get().isMutating) {
-          return busyResult();
+    initialize(force = false) {
+      if (currentCartOwner() === undefined) {
+        if (useAuthStore.getState().status === "error") {
+          set({ cart: null, initialized: false, status: "error", error: "Unable to verify your shopping session.", errorCode: "CART_AUTH_PENDING" });
         }
-
-        // Acquire the mutation guard
-        // before awaiting another request.
-
-        set({
-          isMutating: true,
-          activeMutation: mutation,
-          pendingItemKey: itemKey,
-          error: null,
-          errorCode: null,
-        });
-
-        try {
-          // ================================
-          // Ensure Cart Session Exists
-          // ================================
-
-          if (initializationPromise) {
-            const result =
-              await initializationPromise;
-
-            if (!result.success) {
-              return result;
-            }
-          } else if (!get().initialized) {
-            set({
-              status: "loading",
-            });
-
-            const cart =
-              await fetchCart();
-
-            set({
-              cart,
-              initialized: true,
-              status: "ready",
-            });
-          }
-
-          // ================================
-          // Execute Cart Mutation
-          // ================================
-
-          const cart =
-            await operation();
-
-          set({
-            cart,
-            initialized: true,
-            status: "ready",
-            error: null,
-            errorCode: null,
-          });
-
-          return {
-            success: true,
-          };
-        } catch (error) {
-          const failure =
-            normalizeError(error);
-
-          let latestCart =
-            failure.cart;
-
-          // ================================
-          // Recover or Reconcile Cart State
-          // ================================
-
-          if (
-            failure.code ===
-              "CART_SESSION_EXPIRED" ||
-            failure.code ===
-              "CART_SESSION_REQUIRED"
-          ) {
-            set({
-              cart: null,
-              initialized: false,
-            });
-          }
-
-          if (!latestCart) {
-            try {
-              latestCart =
-                await fetchCart();
-            } catch {
-              // Keep the existing state
-              // if reconciliation fails.
-            }
-          }
-
-          set({
-            ...(latestCart
-              ? {
-                  cart: latestCart,
-                  initialized: true,
-                }
-              : {
-                  initialized: false,
-                }),
-
-            status: latestCart
-              ? "ready"
-              : "error",
-
-            error: failure.message,
-
-            errorCode: failure.code,
-          });
-
-          return {
-            success: false,
-            message: failure.message,
-            code: failure.code,
-          };
-        } finally {
-          set({
-            isMutating: false,
-            activeMutation: null,
-            pendingItemKey: null,
-          });
-        }
+        return Promise.resolve(authPending());
       }
-
-      // ====================================
-      // Store State and Actions
-      // ====================================
-
-      return {
-        cart: null,
-
-        status: "idle",
-
-        initialized: false,
-
-        isMutating: false,
-
-        activeMutation: null,
-
-        pendingItemKey: null,
-
-        error: null,
-
-        errorCode: null,
-
-        // ==================================
-        // Initialize Shopping Cart
-        // ==================================
-
-        initialize: (
-          force = false,
-        ) => {
-          if (get().isMutating) {
-            return Promise.resolve(
-              busyResult(),
-            );
-          }
-
-          if (initializationPromise) {
-            return initializationPromise;
-          }
-
-          if (
-            get().initialized &&
-            !force
-          ) {
-            return Promise.resolve({
-              success: true,
-            });
-          }
-
-          set({
-            status: "loading",
-            error: null,
-            errorCode: null,
-          });
-
-          initializationPromise =
-            (async (): Promise<CartOperationResult> => {
-              try {
-                const cart =
-                  await fetchCart();
-
-                set({
-                  cart,
-                  initialized: true,
-                  status: "ready",
-                  error: null,
-                  errorCode: null,
-                });
-
-                return {
-                  success: true,
-                };
-              } catch (error) {
-                const failure =
-                  normalizeError(error);
-
-                set({
-                  ...(failure.cart
-                    ? {
-                        cart:
-                          failure.cart,
-                      }
-                    : {}),
-
-                  initialized: false,
-
-                  status: "error",
-
-                  error:
-                    failure.message,
-
-                  errorCode:
-                    failure.code,
-                });
-
-                return {
-                  success: false,
-
-                  message:
-                    failure.message,
-
-                  code:
-                    failure.code,
-                };
-              } finally {
-                initializationPromise =
-                  null;
-              }
-            })();
-
-          return initializationPromise;
-        },
-
-        // ==================================
-        // Refresh Shopping Cart
-        // ==================================
-
-        refresh: () =>
-          get().initialize(true),
-
-        // ==================================
-        // Add Product
-        // ==================================
-
-        addItem: (input) =>
-          performMutation(
-            "add",
-            () =>
-              requestAddCartItem(
-                input,
-              ),
-          ),
-
-        // ==================================
-        // Update Quantity
-        // ==================================
-
-        updateQuantity: (
-          key,
-          quantity,
-        ) =>
-          performMutation(
-            "update",
-            () =>
-              requestUpdateCartItem({
-                key,
-                quantity,
-              }),
-            key,
-          ),
-
-        // ==================================
-        // Remove Product
-        // ==================================
-
-        removeItem: (key) =>
-          performMutation(
-            "remove",
-            () =>
-              requestRemoveCartItem({
-                key,
-              }),
-            key,
-          ),
-
-        // ==================================
-        // Phase 10.6 — Apply Coupon
-        // ==================================
-
-        applyCoupon: (code) =>
-          performMutation(
-            "apply-coupon",
-            () =>
-              requestApplyCartCoupon({
-                code,
-              }),
-          ),
-
-        // ==================================
-        // Phase 10.6 — Remove Coupon
-        // ==================================
-
-        removeCoupon: (code) =>
-          performMutation(
-            "remove-coupon",
-            () =>
-              requestRemoveCartCoupon({
-                code,
-              }),
-          ),
-
-        // ==================================
-        // Clear Cart Error
-        // ==================================
-
-        clearError: () =>
-          set({
-            error: null,
-            errorCode: null,
-          }),
-      };
+      if (pending) return pendingKind === "read" ? pending : Promise.resolve(busy());
+      if (get().initialized && !force) return Promise.resolve(ok());
+      return start(null, fetchCart);
     },
-  );
+    refresh: () => get().initialize(true),
+    addItem: (input) => start("add", () => requestAddCartItem(input)),
+    updateQuantity: (key, quantity) => start("update", () => requestUpdateCartItem({ key, quantity }), key),
+    removeItem: (key) => start("remove", () => requestRemoveCartItem({ key }), key),
+    applyCoupon: (code) => start("apply-coupon", () => requestApplyCartCoupon({ code })),
+    removeCoupon: (code) => start("remove-coupon", () => requestRemoveCartCoupon({ code })),
+    clearError: () => set({ error: null, errorCode: null }),
+  };
+});
+
+// External Zustand subscription: no synchronous React setState in an effect.
+// Keep the previous browser-cart behavior when the development flag is off.
+if (UNIFIED_CART_ENABLED && typeof window !== "undefined") {
+  useAuthStore.subscribe((state) => {
+    const owner = currentCartOwner();
+    if (owner === knownOwner && state.status !== "error") return;
+    knownOwner = owner;
+    epoch += 1;
+    invalidateCartClientContext();
+    refreshPending = owner !== undefined;
+    useCartStore.setState({
+      cart: null,
+      initialized: false,
+      status: state.status === "error" ? "error" : "loading",
+      error: state.status === "error" ? "Unable to verify your shopping session." : null,
+      errorCode: state.status === "error" ? "CART_AUTH_PENDING" : null,
+    });
+    drainRefresh();
+  });
+}
 
 // ==========================================
 // Reusable Cart Selectors

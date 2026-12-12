@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
+
 import {
   ArrowRight,
   LockKeyhole,
 } from "lucide-react";
 
-import Button from
-  "@/components/ui/Button";
+import Button from "@/components/ui/Button";
 
 import {
   formatCartAmount,
@@ -16,8 +17,19 @@ import type {
   Cart,
 } from "@/lib/cart/schemas";
 
-import CartCouponForm from
-  "./CartCouponForm";
+import {
+  CHECKOUT_UI_ENABLED,
+} from "@/lib/checkout/config";
+
+import {
+  useAuthStore,
+} from "@/stores/auth-store";
+
+import {
+  useCartStore,
+} from "@/stores/cart-store";
+
+import CartCouponForm from "./CartCouponForm";
 
 // ==========================================
 // Component Props
@@ -26,10 +38,6 @@ import CartCouponForm from
 interface CartSummaryProps {
   cart: Cart;
 }
-
-// ==========================================
-// Summary Row Props
-// ==========================================
 
 interface SummaryRowProps {
   label: string;
@@ -50,9 +58,7 @@ function SummaryRow({
     <div className="flex items-start justify-between gap-4 text-sm">
 
       <dt className="text-muted">
-
         {label}
-
       </dt>
 
       <dd
@@ -63,9 +69,7 @@ function SummaryRow({
             : "text-foreground",
         ].join(" ")}
       >
-
         {value}
-
       </dd>
 
     </div>
@@ -79,225 +83,191 @@ function SummaryRow({
 export default function CartSummary({
   cart,
 }: CartSummaryProps) {
-  const totals =
-    cart.totals;
+  const totals = cart.totals;
+
+  const authStatus = useAuthStore(
+    (state) => state.status,
+  );
+
+  const authInitialized = useAuthStore(
+    (state) => state.initialized,
+  );
+
+  const activeOperation = useAuthStore(
+    (state) => state.activeOperation,
+  );
+
+  const cartBusy = useCartStore(
+    (state) =>
+      state.isMutating ||
+      state.status === "loading",
+  );
+
+  const amount = (
+    value: string | null | undefined,
+  ) => formatCartAmount(value, totals);
 
   // ========================================
-  // Server-calculated Cart Amounts
+  // Shipping Information
   // ========================================
 
-  const subtotal =
-    formatCartAmount(
-      totals.total_items,
-      totals,
-    );
+  const shippingCalculated =
+    cart.needs_shipping &&
+    cart.has_calculated_shipping &&
+    totals.total_shipping !== null;
 
-  const discount =
-    formatCartAmount(
-      totals.total_discount,
-      totals,
-    );
-
-  const fees =
-    formatCartAmount(
-      totals.total_fees,
-      totals,
-    );
-
-  const tax =
-    formatCartAmount(
-      totals.total_tax,
-      totals,
-    );
-
-  const total =
-    formatCartAmount(
-      totals.total_price,
-      totals,
-    );
+  const shipping = shippingCalculated
+    ? amount(totals.total_shipping)
+    : "Confirmed at checkout";
 
   // ========================================
-  // Shipping Status
+  // Guest and Customer Checkout
   // ========================================
 
-  const shipping =
-    !cart.needs_shipping
-      ? "Not required"
-      : !cart.has_calculated_shipping ||
-          totals.total_shipping === null
-        ? "Not calculated"
-        : formatCartAmount(
-            totals.total_shipping,
-            totals,
-          );
+  const validAuthState =
+    authStatus === "guest" ||
+    authStatus === "authenticated";
 
-  // ========================================
-  // Conditional Summary Rows
-  // ========================================
-
-  const hasDiscount =
-    Number(totals.total_discount) > 0;
-
-  const hasFees =
-    Number(totals.total_fees) !== 0;
-
-  // ========================================
-  // Summary Rendering
-  // ========================================
+  const checkoutAvailable =
+    CHECKOUT_UI_ENABLED &&
+    authInitialized &&
+    validAuthState &&
+    activeOperation === null &&
+    !cartBusy &&
+    cart.items.length > 0 &&
+    cart.errors.length === 0;
 
   return (
     <aside
       aria-labelledby="cart-summary-heading"
-
-      className="rounded-lg border border-border bg-surface p-5 md:p-6"
+      className="space-y-5 rounded-xl border border-border bg-surface p-5"
     >
 
       <h2
         id="cart-summary-heading"
-
-        className="text-xl font-semibold text-foreground"
+        className="text-xl font-semibold"
       >
-
-        Order Summary
-
+        Cart Summary
       </h2>
 
-      <dl className="mt-6 space-y-4">
-
-        {/* Item Subtotal */}
+      <dl className="space-y-3">
 
         <SummaryRow
           label="Items subtotal"
-          value={subtotal}
+          value={amount(totals.total_items)}
         />
 
-        {/* Cart Discounts */}
-
-        {hasDiscount && (
-
+        {Number(totals.total_discount) > 0 && (
           <SummaryRow
             label="Discount"
-            value={`-${discount}`}
+            value={`-${amount(totals.total_discount)}`}
             discount
           />
-
         )}
-
-        {/* Additional Fees */}
-
-        {hasFees && (
-
-          <SummaryRow
-            label="Additional fees"
-            value={fees}
-          />
-
-        )}
-
-        {/* Shipping */}
 
         <SummaryRow
           label="Shipping"
           value={shipping}
         />
 
-        {/* Tax */}
+        {Number(totals.total_fees) !== 0 && (
+          <SummaryRow
+            label="Fees"
+            value={amount(totals.total_fees)}
+          />
+        )}
 
-        <SummaryRow
-          label="Tax"
-          value={tax}
-        />
-
-        {/* Final Cart Total */}
-
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-5">
-
-          <dt className="font-semibold text-foreground">
-
-            Cart Total
-
-          </dt>
-
-          <dd className="break-words text-right text-xl font-semibold text-primary">
-
-            {total}
-
-          </dd>
-
-        </div>
+        {Number(totals.total_tax) !== 0 && (
+          <SummaryRow
+            label="Tax"
+            value={amount(totals.total_tax)}
+          />
+        )}
 
       </dl>
 
-      {/* Shipping Information */}
-
-      {cart.needs_shipping &&
-        !cart.has_calculated_shipping && (
-
-          <p className="mt-4 rounded-md bg-slate-50 p-3 text-xs leading-5 text-muted">
-
-            Shipping charges will be
-            calculated after your delivery
-            address is provided.
-
-          </p>
-
-      )}
-
-      {/* ===================================
-          Phase 10.6 — Coupon Management
-          =================================== */}
-
-      <div className="mt-5">
+      <div className="border-t border-border pt-4">
 
         <CartCouponForm />
 
       </div>
 
-      {/* Checkout — Future Phase */}
+      <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
 
-      <Button
-        fullWidth
-        size="lg"
-        disabled
-
-        className="mt-6"
-      >
-
-        Proceed to Checkout
-
-        <ArrowRight
-          size={18}
-          aria-hidden="true"
-        />
-
-      </Button>
-
-      {/* Checkout Status */}
-
-      <div className="mt-3 flex items-start justify-center gap-2 text-xs leading-5 text-muted">
-
-        <LockKeyhole
-          size={14}
-          className="mt-0.5 shrink-0"
-          aria-hidden="true"
-        />
-
-        <span>
-
-          Online checkout is not yet available.
-
+        <span className="font-semibold">
+          {shippingCalculated
+            ? "Cart Total"
+            : "Estimated Total"}
         </span>
+
+        <strong className="text-xl text-primary">
+          {amount(totals.total_price)}
+        </strong>
 
       </div>
 
-      {/* Pricing Notice */}
+      {checkoutAvailable ? (
 
-      <p className="mt-5 border-t border-border pt-4 text-xs leading-5 text-muted">
+        <Link
+          href="/checkout"
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        >
 
-        Product availability, shipping charges
-        and final prices will be confirmed
-        during checkout.
+          Proceed to Checkout
 
+          <ArrowRight
+            size={18}
+            aria-hidden="true"
+          />
+
+        </Link>
+
+      ) : (
+
+        <Button
+          type="button"
+          fullWidth
+          disabled
+        >
+
+          Proceed to Checkout
+
+          <ArrowRight
+            size={18}
+            aria-hidden="true"
+          />
+
+        </Button>
+
+      )}
+
+      {!CHECKOUT_UI_ENABLED && (
+        <p className="text-xs text-muted">
+          Checkout is currently unavailable.
+        </p>
+      )}
+
+      {CHECKOUT_UI_ENABLED &&
+        !authInitialized && (
+          <p className="text-xs text-muted">
+            Checking your checkout session...
+          </p>
+        )}
+
+      <p className="flex items-center justify-center gap-2 text-xs text-muted">
+
+        <LockKeyhole
+          size={14}
+          aria-hidden="true"
+        />
+
+        Secure checkout
+
+      </p>
+
+      <p className="text-xs leading-5 text-muted">
+        Final prices and applicable delivery
+        charges will be confirmed during checkout.
       </p>
 
     </aside>

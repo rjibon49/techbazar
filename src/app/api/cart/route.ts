@@ -1,3 +1,6 @@
+import { routeStorefrontAccountCart } from "@/lib/cart/storefront-account-gateway";
+import { guestContextRequired, requireActiveGuestCart, GuestCartContextError } from "@/lib/cart/guest-context";
+
 import {
   NextRequest,
   NextResponse,
@@ -187,6 +190,7 @@ function successResponse(
 ): NextResponse {
   const response = cartJson({
     cart: result.cart,
+    ...(process.env.NEXT_PUBLIC_UNIFIED_CART_ENABLED === "true" ? { ownerId: null } : {}),
   });
 
   setCartToken(
@@ -212,6 +216,13 @@ function successResponse(
   }
 
   return response;
+}
+
+// Check both the incoming token and every returned token. Never reissue
+// a migrated token or accept a silently substituted guest session.
+async function verifiedSuccessResponse(result: CartApiResponse, source?: string): Promise<NextResponse> {
+  if (guestContextRequired()) await requireActiveGuestCart(result.token, source);
+  return successResponse(result);
 }
 
 // ==========================================
@@ -243,6 +254,9 @@ function isSessionRejected(
 function handleCartError(
   error: unknown,
 ): NextResponse {
+  if (error instanceof GuestCartContextError) {
+    return errorResponse(error.message, error.code, error.status);
+  }
   logCartError(error);
 
   // ========================================
@@ -256,7 +270,7 @@ function handleCartError(
       409,
     );
 
-    clearCartToken(response);
+    if (!guestContextRequired()) clearCartToken(response);
 
     return response;
   }
@@ -314,14 +328,14 @@ function handleCartError(
 
           code,
 
-          ...(cart
+          ...(cart && !guestContextRequired()
             ? { cart }
             : {}),
         },
         status,
       );
 
-      if (token) {
+      if (token && !guestContextRequired()) {
         setCartToken(
           response,
           token,
@@ -373,6 +387,9 @@ export async function GET(
     );
   }
 
+  const routed = await routeStorefrontAccountCart(request, "GET");
+  if (routed) return routed;
+
   const existingToken =
     getCartToken(request);
 
@@ -390,18 +407,16 @@ export async function GET(
       );
     }
 
-    const result =
-      await getWooCommerceCart(
-        existingToken,
-      );
-
-    return successResponse(result);
+    const source = guestContextRequired() && existingToken ? await requireActiveGuestCart(existingToken) : undefined;
+    const result = await getWooCommerceCart(existingToken);
+    return await verifiedSuccessResponse(result, source);
   } catch (error) {
     // Recover only from an identified
     // session rejection.
 
     if (
       existingToken &&
+      !guestContextRequired() &&
       isSessionRejected(error)
     ) {
       try {
@@ -583,6 +598,9 @@ async function handleMutation(
   // Existing Cart Session
   // ========================================
 
+  const routed = await routeStorefrontAccountCart(request, method, validation.data);
+  if (routed) return routed;
+
   const token =
     getCartToken(request);
 
@@ -595,6 +613,7 @@ async function handleMutation(
   }
 
   try {
+    const source = guestContextRequired() ? await requireActiveGuestCart(token) : undefined;
     let result: CartApiResponse;
 
     // ======================================
@@ -668,7 +687,7 @@ async function handleMutation(
       }
     }
 
-    return successResponse(result);
+    return await verifiedSuccessResponse(result, source);
   } catch (error) {
     // Never automatically replay
     // failed cart mutations.

@@ -10,10 +10,6 @@ if (!defined('ABSPATH')) {
 
 final class TBHC_Auth_REST {
 
-    // ======================================
-    // Initialize Authentication Module
-    // ======================================
-
     public static function init(): void {
 
         add_action(
@@ -30,7 +26,7 @@ final class TBHC_Auth_REST {
     }
 
     // ======================================
-    // Register Private Authentication Routes
+    // Register Private Routes
     // ======================================
 
     public static function register_routes(): void {
@@ -67,12 +63,18 @@ final class TBHC_Auth_REST {
 
             '/auth/login' => [
                 WP_REST_Server::CREATABLE,
-                [TBHC_Auth_Login::class, 'login'],
+                [
+                    TBHC_Auth_Login::class,
+                    'login',
+                ],
             ],
 
             '/auth/logout-all' => [
                 WP_REST_Server::CREATABLE,
-                [TBHC_Auth_Login::class, 'logout_all'],
+                [
+                    TBHC_Auth_Login::class,
+                    'logout_all',
+                ],
             ],
 
             '/auth/verify-email' => [
@@ -93,22 +95,78 @@ final class TBHC_Auth_REST {
 
             '/auth/forgot-password' => [
                 WP_REST_Server::CREATABLE,
-                [TBHC_Auth_Recovery::class, 'forgot_password'],
+                [
+                    TBHC_Auth_Recovery::class,
+                    'forgot_password',
+                ],
             ],
 
             '/auth/reset-password' => [
                 WP_REST_Server::CREATABLE,
-                [TBHC_Auth_Recovery::class, 'reset_customer_password'],
+                [
+                    TBHC_Auth_Recovery::class,
+                    'reset_customer_password',
+                ],
             ],
 
             '/auth/account/cart' => [
                 ['GET', 'POST'],
-                [TBHC_Auth_Account_Data::class, 'cart'],
+                [
+                    TBHC_Auth_Account_Data::class,
+                    'cart',
+                ],
             ],
 
             '/auth/account/wishlist' => [
                 ['GET', 'POST'],
-                [TBHC_Auth_Account_Data::class, 'wishlist'],
+                [
+                    TBHC_Auth_Account_Data::class,
+                    'wishlist',
+                ],
+            ],
+
+            '/auth/account/cart/migration-identity' => [
+                WP_REST_Server::CREATABLE,
+                [
+                    TBHC_Auth_Cart_Migration::class,
+                    'resolve_identity',
+                ],
+            ],
+
+            '/auth/account/cart/migration-status' => [
+                WP_REST_Server::CREATABLE,
+                [
+                    TBHC_Auth_Account_Data::class,
+                    'cart_migration_status',
+                ],
+            ],
+
+            '/auth/account/cart/migrate' => [
+                WP_REST_Server::CREATABLE,
+                [
+                    TBHC_Auth_Account_Data::class,
+                    'commit_cart_migration',
+                ],
+            ],
+
+            // Permanent WooCommerce addresses.
+
+            '/auth/account/addresses' => [
+                ['GET', 'POST'],
+                [
+                    TBHC_Auth_Addresses::class,
+                    'handle',
+                ],
+            ],
+
+            // Private checkout draft.
+
+            '/auth/account/checkout-draft' => [
+                ['GET', 'POST'],
+                [
+                    TBHC_Auth_Checkout_Draft::class,
+                    'handle',
+                ],
             ],
         ];
 
@@ -118,11 +176,14 @@ final class TBHC_Auth_REST {
                 TBHC_Auth_Config::REST_NAMESPACE,
                 $route,
                 [
-                    'methods' => $definition[0],
+                    'methods' =>
+                        $definition[0],
 
-                    'callback' => $definition[1],
+                    'callback' =>
+                        $definition[1],
 
-                    'permission_callback' => $permission,
+                    'permission_callback' =>
+                        $permission,
                 ]
             );
         }
@@ -143,7 +204,8 @@ final class TBHC_Auth_REST {
                     'error' =>
                         'Authentication is temporarily unavailable.',
 
-                    'code' => 'AUTH_UNAVAILABLE',
+                    'code' =>
+                        'AUTH_UNAVAILABLE',
                 ],
                 503
             );
@@ -165,21 +227,31 @@ final class TBHC_Auth_REST {
             TBHC_Auth_Cart_Migration::ready() &&
             TBHC_Auth_Cart_Migration::verify_table();
 
+        $checkout_draft_ready =
+            TBHC_Auth_Checkout_Draft::ready() &&
+            TBHC_Auth_Checkout_Draft::verify_table();
+
         return TBHC_Auth_Response::json(
             [
+
                 'status' => 'ok',
 
                 'service' =>
                     'techbazar-customer-auth',
 
-                'version' => TBHC_VERSION,
+                'version' =>
+                    TBHC_VERSION,
 
-                'credentialVerification' => true,
+                'credentialVerification' =>
+                    true,
 
-                'sessions' => $database_ready,
+                'sessions' =>
+                    $database_ready,
 
                 'sessionDatabase' => [
-                    'ready' => $database_ready,
+
+                    'ready' =>
+                        $database_ready,
 
                     'schemaVersion' =>
                         TBHC_Auth_Database::SCHEMA_VERSION,
@@ -194,6 +266,7 @@ final class TBHC_Auth_REST {
                     TBHC_Auth_Pending_Registration::ready(),
 
                 'registrationDatabase' => [
+
                     'ready' =>
                         TBHC_Auth_Rate_Limit::ready(),
 
@@ -205,9 +278,11 @@ final class TBHC_Auth_REST {
                     TBHC_Auth_Login::ready() &&
                     $database_ready,
 
-                'logout' => $database_ready,
+                'logout' =>
+                    $database_ready,
 
-                'logoutAll' => $database_ready,
+                'logoutAll' =>
+                    $database_ready,
 
                 'emailVerification' =>
                     TBHC_Auth_Pending_Registration::ready(),
@@ -217,12 +292,14 @@ final class TBHC_Auth_REST {
                     $challenge_ready,
 
                 'challengeDatabase' => [
-                    'ready' => $challenge_ready,
+
+                    'ready' =>
+                        $challenge_ready,
 
                     'schemaVersion' =>
                         TBHC_Auth_Challenge::SCHEMA_VERSION,
                 ],
-                
+
                 'accountData' =>
                     TBHC_Auth_Account_Data::enabled() &&
                     $account_data_ready &&
@@ -230,7 +307,8 @@ final class TBHC_Auth_REST {
 
                 'accountDataDatabase' => [
 
-                    'ready' => $account_data_ready,
+                    'ready' =>
+                        $account_data_ready,
 
                     'schemaVersion' =>
                         TBHC_Auth_Account_Data::SCHEMA_VERSION,
@@ -243,34 +321,29 @@ final class TBHC_Auth_REST {
 
                 'cartMigrationDatabase' => [
 
-                    'ready' => $cart_migration_ready,
+                    'ready' =>
+                        $cart_migration_ready,
 
                     'schemaVersion' =>
                         TBHC_Auth_Cart_Migration::SCHEMA_VERSION,
                 ],
 
-                '/auth/account/cart/migration-status' => [
-                    WP_REST_Server::CREATABLE,
-                    [
-                        TBHC_Auth_Account_Data::class,
-                        'cart_migration_status',
-                    ],
-                ],
+                'customerAddresses' =>
+                    TBHC_Auth_Addresses::enabled() &&
+                    $database_ready,
 
-                '/auth/account/cart/migrate' => [
-                    WP_REST_Server::CREATABLE,
-                    [
-                        TBHC_Auth_Account_Data::class,
-                        'commit_cart_migration',
-                    ],
-                ],
+                'checkoutDraft' =>
+                    TBHC_Auth_Checkout_Draft::enabled() &&
+                    $checkout_draft_ready &&
+                    $database_ready,
 
-                '/auth/account/cart/migration-identity' => [
-                    WP_REST_Server::CREATABLE,
-                    [
-                        TBHC_Auth_Cart_Migration::class,
-                        'resolve_identity',
-                    ],
+                'checkoutDraftDatabase' => [
+
+                    'ready' =>
+                        $checkout_draft_ready,
+
+                    'schemaVersion' =>
+                        TBHC_Auth_Checkout_Draft::SCHEMA_VERSION,
                 ],
             ],
             200
@@ -286,24 +359,32 @@ final class TBHC_Auth_REST {
     ): WP_REST_Response|WP_Error {
 
         $token =
-            TBHC_Auth_Session::from_request($request);
+            TBHC_Auth_Session::from_request(
+                $request
+            );
 
         if (is_wp_error($token)) {
+
             return $token;
         }
 
         $result =
-            TBHC_Auth_Session::validate($token);
+            TBHC_Auth_Session::validate(
+                $token
+            );
 
         if (is_wp_error($result)) {
+
             return $result;
         }
 
-        return TBHC_Auth_Response::json($result);
+        return TBHC_Auth_Response::json(
+            $result
+        );
     }
 
     // ======================================
-    // Revoke Individual Session
+    // Revoke Customer Session
     // ======================================
 
     public static function revoke_session(
@@ -311,16 +392,22 @@ final class TBHC_Auth_REST {
     ): WP_REST_Response|WP_Error {
 
         $token =
-            TBHC_Auth_Session::from_request($request);
+            TBHC_Auth_Session::from_request(
+                $request
+            );
 
         if (is_wp_error($token)) {
+
             return $token;
         }
 
         $result =
-            TBHC_Auth_Session::revoke($token);
+            TBHC_Auth_Session::revoke(
+                $token
+            );
 
         if (is_wp_error($result)) {
+
             return $result;
         }
 
@@ -330,7 +417,7 @@ final class TBHC_Auth_REST {
     }
 
     // ======================================
-    // Protect Authentication Responses
+    // Protect Private Responses
     // ======================================
 
     public static function protect_auth_responses(
@@ -339,7 +426,8 @@ final class TBHC_Auth_REST {
         WP_REST_Request $request
     ) {
 
-        $prefix = '/' .
+        $prefix =
+            '/' .
             TBHC_Auth_Config::REST_NAMESPACE .
             '/auth/';
 
@@ -349,10 +437,13 @@ final class TBHC_Auth_REST {
                 $prefix
             )
         ) {
+
             return $response;
         }
 
-        if ($response instanceof WP_REST_Response) {
+        if (
+            $response instanceof WP_REST_Response
+        ) {
 
             return TBHC_Auth_Response::private_headers(
                 $response
